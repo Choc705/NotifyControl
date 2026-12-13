@@ -13,12 +13,16 @@ class NotificationListener : NotificationListenerService() {
     private val notificationManager by lazy {
         getSystemService(NotificationManager::class.java)
     }
-    private val mutedSenders = emptySet<String>()
-    private val lastAllowed = mutableMapOf<String, Long>()
-    private val throttleWindowMs = 10_000L
+    private val mutedSenders = emptySet<String>() //Hard coded set of muted notif senders e.g. phone numbers --> change to setOf(...) later
+    private val lastAllowed = mutableMapOf<String, Long>() //Map for key, time for last time a notif went through
+    private val suppressedCount = mutableMapOf<String, Int>() //Map for counting amount of blocked notif per sender
+    private val throttleWindowMs = 10_000L //Hard coded test val for amount of time before a new notif is allowed to send
 
+    //When listener to notifications connects
     override fun onListenerConnected() {
         Log.d("NotifListener", "Listener connected")
+
+        //Create notification channel
         val channel = NotificationChannel(
             "test_channel",
             "Test Channel",
@@ -27,38 +31,53 @@ class NotificationListener : NotificationListenerService() {
         notificationManager.createNotificationChannel(channel)
     }
 
+    //When a notification is posted
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (sbn.packageName == packageName) {return}
+        if (sbn.packageName == packageName) {return} //Prevents infinite recursion
+        if (sbn.isOngoing) {return} //Ignores ongoing notifs e.g. music player, running timer, file download, "App doing work in background", etc.
 
-        val title = sbn.notification.extras.getString(Notification.EXTRA_TITLE)
+        val title = sbn.notification.extras.getString(Notification.EXTRA_TITLE) //Notif title (e.g. person's phone number)
+        if (title == null) {return}
+
+        val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT) //Notif content
+
+        //Blocks notifs from muted senders
         if (mutedSenders.contains(title)) {
             cancelNotification(sbn.key)
             return
         }
-        val conversationKey = sbn.packageName + "|" + title
+        val conversationKey = sbn.packageName + "|" + title //Key for lastAllowed map
         val now = System.currentTimeMillis()
         val last = lastAllowed[conversationKey]?: 0L
 
+        //Blocks notif if too soon since last one, resets timer if not
         if (now - last < throttleWindowMs) {
             Log.d("NotifListener", "Notif suppressed")
+            suppressedCount[conversationKey] = (suppressedCount[conversationKey] ?: 0) + 1
             cancelNotification(sbn.key)
+            val count = suppressedCount[conversationKey] //literally just for printing in summary notif
+
+            //Create a summary notif for suppressed notifs
+            val replacement = NotificationCompat.Builder(this, "test_channel")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("Summary")
+            .setContentText("$count more from $title")
+            .setContentIntent(sbn.notification.contentIntent)
+            .setSilent(true)
+            .build()
+
+            notificationManager.notify(conversationKey.hashCode(), replacement)
+            Log.d("NotifyListener", "Summary for key=$conversationKey count=$count")
             return
         }
-        else {lastAllowed[conversationKey] = now}
+        else {
+            lastAllowed[conversationKey] = now
+            suppressedCount[conversationKey] = 0
+            notificationManager.cancel(conversationKey.hashCode())
+        }
 
-        val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT)
         Log.d("NotifListener", "Notification from: " + sbn.packageName)
         Log.d("NotifListener", "Title: " + title + "\nText: " + text)
 
-
-//        val replacement = NotificationCompat.Builder(this, "test_channel")
-//            .setSmallIcon(android.R.drawable.ic_dialog_info)
-//            .setContentTitle("Received Notif: " + title)
-//            .setContentText("Text: " + text)
-//            .setContentIntent(sbn.notification.contentIntent)
-//            .build()
-//
-//        notificationManager.notify(1, replacement)
-//        cancelNotification(sbn.key)
     }
 }
