@@ -18,25 +18,13 @@ class NotificationListener : NotificationListenerService() {
     private val suppressedCount = mutableMapOf<String, Int>() //Map for counting amount of blocked notif per sender
     private val throttleWindowMs = 10_000L //Hard coded test val for amount of time before a new notif is allowed to send
 
-    //Small class to keep notif info
-    data class NotifInfo(
-        val packageName: String,
-        val channelId: String?,
-        val conversationId: String?,
-        val senderName: String?
+    //Hardcoded test values
+    private val rules = listOf(
+        Rule(action = Action.THROTTLE, packageName = "com.google.android.apps.messaging",
+            intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE), //RULE for entire MSG app
+        Rule(action = Action.MUTE, packageName = "com.google.android.apps.messaging",
+            senderName = "(650) 555-1213")
     )
-
-    //Fills in NotifInfo
-    fun extractInfo(sbn: StatusBarNotification): NotifInfo {
-        val n = sbn.notification
-        val extras = n.extras
-
-        val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
-        val conversationId = n.shortcutId ?: extras.getString(Notification.EXTRA_CONVERSATION_TITLE)
-        val senderName = if (!isGroup) extras.getString(Notification.EXTRA_TITLE) else null
-
-        return NotifInfo(sbn.packageName, n.channelId, conversationId, senderName)
-    }
 
     //When listener to notifications connects
     override fun onListenerConnected() {
@@ -60,6 +48,14 @@ class NotificationListener : NotificationListenerService() {
         if (title == null) {return}
 
         val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT) //Notif content
+
+        val info = extractInfo(sbn)
+        //test matching functions
+        val winner = rules.filter{matches(it, info)}.maxByOrNull {specificity(it)}
+        val a = winner?.action
+        Log.d("NotifListener", "$a")
+        if (winner == null) return
+
 
         //Blocks notifs from muted senders
         if (mutedSenders.contains(title)) {
