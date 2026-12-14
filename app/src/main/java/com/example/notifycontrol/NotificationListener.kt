@@ -18,6 +18,26 @@ class NotificationListener : NotificationListenerService() {
     private val suppressedCount = mutableMapOf<String, Int>() //Map for counting amount of blocked notif per sender
     private val throttleWindowMs = 10_000L //Hard coded test val for amount of time before a new notif is allowed to send
 
+    //Small class to keep notif info
+    data class NotifInfo(
+        val packageName: String,
+        val channelId: String?,
+        val conversationId: String?,
+        val senderName: String?
+    )
+
+    //Fills in NotifInfo
+    fun extractInfo(sbn: StatusBarNotification): NotifInfo {
+        val n = sbn.notification
+        val extras = n.extras
+
+        val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
+        val conversationId = n.shortcutId ?: extras.getString(Notification.EXTRA_CONVERSATION_TITLE)
+        val senderName = if (!isGroup) extras.getString(Notification.EXTRA_TITLE) else null
+
+        return NotifInfo(sbn.packageName, n.channelId, conversationId, senderName)
+    }
+
     //When listener to notifications connects
     override fun onListenerConnected() {
         Log.d("NotifListener", "Listener connected")
@@ -57,7 +77,7 @@ class NotificationListener : NotificationListenerService() {
             cancelNotification(sbn.key)
             val count = suppressedCount[conversationKey] //literally just for printing in summary notif
 
-            //Create a summary notif for suppressed notifs
+            //Create a summary notif for throttled notifs
             val replacement = NotificationCompat.Builder(this, "test_channel")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Summary")
@@ -78,6 +98,8 @@ class NotificationListener : NotificationListenerService() {
 
         Log.d("NotifListener", "Notification from: " + sbn.packageName)
         Log.d("NotifListener", "Title: " + title + "\nText: " + text)
-
+        val n = sbn.notification
+        Log.d("NotifListener", "channel=${n.channelId} category=${n.category} shortcut=${n.shortcutId} group=${n.group} isSummary=${(n.flags and Notification.FLAG_GROUP_SUMMARY) != 0}")
+        Log.d("NotifListener", "conversation_title=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} is_group_conversation=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)}")
     }
 }
