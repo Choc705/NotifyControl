@@ -1,8 +1,5 @@
 package com.example.notifycontrol
 
-import android.app.Notification
-import android.service.notification.StatusBarNotification
-
 enum class Action {MUTE, THROTTLE, ALLOW}
 enum class OverflowMode {DROP, SUMMARIZE} //Perhaps QUEUE later
 
@@ -13,12 +10,20 @@ data class Rule(
     val channelId: String? = null,
     val conversationId: String? = null,
     val senderName: String? = null,
-    val mutedUntil: Long? = null,
+    val mutedUntil: Long? = null, // null = forever for MUTE actions, enforced by other actions but ignored by the logic
     val intervalMs: Long? = null,
     val overflowMode: OverflowMode? = null,
     val enabled: Boolean = true
     //scopeKey
-)
+) {
+    init {
+        when (action) {
+            Action.THROTTLE -> require(intervalMs != null && overflowMode != null && mutedUntil == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil"}
+            Action.MUTE -> require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
+            Action.ALLOW -> require(mutedUntil == null && intervalMs == null && overflowMode == null) {"ALLOW can't have intervalMs, overflowMode, or mutedUntil"}
+        }
+    }
+}
 
 //Small class to keep notif info
 data class NotifInfo(
@@ -27,18 +32,6 @@ data class NotifInfo(
     val conversationId: String?,
     val senderName: String?
 )
-
-//Fills in NotifInfo
-fun extractInfo(sbn: StatusBarNotification): NotifInfo {
-    val n = sbn.notification
-    val extras = n.extras
-
-    val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)
-    val conversationId = n.shortcutId ?: extras.getString(Notification.EXTRA_CONVERSATION_TITLE)
-    val senderName = if (!isGroup) extras.getString(Notification.EXTRA_TITLE) else null
-
-    return NotifInfo(sbn.packageName, n.channelId, conversationId, senderName)
-}
 
 //Gets the level of specificity from non-null specificity values
 fun specificity(rule: Rule): Int {
