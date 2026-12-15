@@ -3,6 +3,7 @@ package com.example.notifycontrol
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -26,7 +27,7 @@ class NotificationListener : NotificationListenerService() {
         Rule(action = Action.ALLOW, id = 2, packageName = "com.google.android.apps.messaging",
             senderName = "(650) 555-1213"),
         Rule(action = Action.THROTTLE, id = 3, packageName = "com.google.android.apps.messaging",
-            intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE, senderName = "(650) 555-1212")
+            intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE, senderName = "(650) 555-1215")
     )
 
     //When listener to notifications connects
@@ -86,7 +87,12 @@ class NotificationListener : NotificationListenerService() {
                         suppressedCount[winner.id] = (suppressedCount[winner.id] ?: 0) + 1
 
                         //Get name of the app if rule is app-level specificity, else just get title
-                        val summaryName = if (specificity(winner) == 0) packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)) else title
+                        //In a try block because name lookup could fail and throw NameNotFoundException. Maybe find better solution with <queries> in manifest later.
+                        val summaryName = try {
+                            if (specificity(winner) == 0) {
+                                packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+                            } else {title}
+                        } catch (_: Exception) {title}
 
                         //Build replacement notif for summary
                         val replacement = NotificationCompat.Builder(this, "test_channel") //EDIT CHANNELS LATER
