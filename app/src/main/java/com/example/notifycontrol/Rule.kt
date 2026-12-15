@@ -1,22 +1,32 @@
 package com.example.notifycontrol
 
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
 enum class Action {MUTE, THROTTLE, ALLOW}
 enum class OverflowMode {DROP, SUMMARIZE} //Perhaps QUEUE later
 
+//Each instance is a row and each property is a column of the database
+@Entity(
+    tableName = "rules",
+    indices = [Index(value = ["scopeKey"], unique = true)]
+)
 data class Rule(
-    val id: Long = 0,
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val action: Action,
     val packageName: String,
     val channelId: String? = null,
     val conversationId: String? = null,
     val senderName: String? = null,
-    val mutedUntil: Long? = null, // null = forever for MUTE actions, enforced by other actions but ignored by the logic
+    val mutedUntil: Long? = null, // null = forever for MUTE actions, enforced as null by other actions but ignored by the logic
     val intervalMs: Long? = null,
     val overflowMode: OverflowMode? = null,
-    val enabled: Boolean = true
-    //scopeKey
+    val enabled: Boolean = true,
+    val scopeKey: String = buildScopeKey(packageName, channelId, conversationId, senderName)
 ) {
     init {
+        require(scopeKey == buildScopeKey(packageName, channelId, conversationId, senderName)) {"scopeKey doesn't match the scope fields"}
         when (action) {
             Action.THROTTLE -> require(intervalMs != null && overflowMode != null && mutedUntil == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil"}
             Action.MUTE -> require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
@@ -24,6 +34,9 @@ data class Rule(
         }
     }
 }
+
+fun buildScopeKey(packageName: String, channelId: String?, conversationId: String?, senderName: String?): String =
+    "$packageName|${channelId ?: ""}|${conversationId ?: ""}|${senderName ?: ""}"
 
 //Small class to keep notif info
 data class NotifInfo(
