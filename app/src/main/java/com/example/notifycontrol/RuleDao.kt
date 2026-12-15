@@ -24,4 +24,8 @@ interface RuleDao {
     //Flow handles its own background work so suspend not required
     @Query("SELECT * FROM rules")
     fun observeAll(): Flow<List<Rule>>
+
+    //Counts the number of rules in the database
+    @Query("SELECT COUNT(*) FROM rules")
+    suspend fun count(): Int
 }
