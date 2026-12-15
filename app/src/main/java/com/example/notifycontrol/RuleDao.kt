@@ -20,7 +20,7 @@ interface RuleDao {
     @Delete
     suspend fun delete(rule: Rule)
 
-    //Flow is stream of values over time, Room emits new list every time the table changes
+    //Flow is stream of values over time, Room emits new list of rules every time the table changes
     //Flow handles its own background work so suspend not required
     @Query("SELECT * FROM rules")
     fun observeAll(): Flow<List<Rule>>

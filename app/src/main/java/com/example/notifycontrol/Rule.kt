@@ -25,7 +25,7 @@ data class Rule(
     val enabled: Boolean = true,
     val scopeKey: String = buildScopeKey(packageName, channelId, conversationId, senderName)
 ) {
-    init {
+    init { //Throws error if fails these checks. A bad row means the list of rules won't update, old list stays.
         require(scopeKey == buildScopeKey(packageName, channelId, conversationId, senderName)) {"scopeKey doesn't match the scope fields"}
         when (action) {
             Action.THROTTLE -> require(intervalMs != null && overflowMode != null && mutedUntil == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil"}

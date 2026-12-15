@@ -8,6 +8,13 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 class NotificationListener : NotificationListenerService() {
 
@@ -18,17 +25,16 @@ class NotificationListener : NotificationListenerService() {
     private val lastAllowed = mutableMapOf<Long, Long>() //Map for key, time for last time a notif went through
     private val suppressedCount = mutableMapOf<Long, Int>() //Map for counting amount of blocked notif per sender
 
-    //Hardcoded test values
-    private val rules = listOf(
-        Rule(action = Action.THROTTLE, packageName = "com.google.android.apps.messaging",
-            intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE), //RULE for entire MSG app
-        Rule(action = Action.MUTE, id = 1, packageName = "com.google.android.apps.messaging",
-            senderName = "(650) 555-1211"), //RULE for specific sender
-        Rule(action = Action.ALLOW, id = 2, packageName = "com.google.android.apps.messaging",
-            senderName = "(650) 555-1213"),
-        Rule(action = Action.THROTTLE, id = 3, packageName = "com.google.android.apps.messaging",
-            intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE, senderName = "(650) 555-1215")
-    )
+    //Sets up a coroutine scope and background job to collect Flow from DAO
+    //Dispatchers.IO is thread pool meant for disk and network work
+    //SupervisorJob means one failed coroutine doesn't cancel the others
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var loadJob: Job? = null
+
+    //The collector thread takes from DAO Flow when table is updated, then overwrites rules for the main thread to read
+    //List is read only, completely replacing rather than modifying so there's no race with half updated list
+    @Volatile //Volatile = multiple threads may read this variable
+    private var rules: List<Rule> = emptyList()
 
     //When listener to notifications connects
     override fun onListenerConnected() {
@@ -41,6 +47,24 @@ class NotificationListener : NotificationListenerService() {
             NotificationManager.IMPORTANCE_DEFAULT
         )
         notificationManager.createNotificationChannel(channel)
+
+        //Get the ruleDao from AppDatabase.kt
+        val dao = AppDatabase.get(applicationContext).ruleDao()
+        loadJob?.cancel() //Prevents two collectors from running
+        loadJob = scope.launch { //Launch starts a coroutine
+            dao.observeAll() //Observe a change in the table (DAO)
+                .catch {e -> Log.e("NotifListener", "Failed to load rules", e)} //Error catch
+                .collect {list -> //Collect runs each time Flow emits a list
+                    rules = list //Sets local rules list to whatever Flow gives
+                    Log.d("NotifListener", "Loaded ${list.size} rules")
+                }
+        }
+    }
+
+    //Destructor so that scope coroutine stops as well
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     //When a notification is posted
