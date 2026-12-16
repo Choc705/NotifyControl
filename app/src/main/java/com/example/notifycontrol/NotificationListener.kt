@@ -144,12 +144,5 @@ class NotificationListener : NotificationListenerService() {
                 }
             }
         }
-
-        //These logs don't fire because ALLOW returns
-//        Log.d("NotifListener", "Notification from: " + sbn.packageName)
-//        Log.d("NotifListener", "Title: " + title + "\nText: " + text)
-//        val n = sbn.notification
-//        Log.d("NotifListener", "channel=${n.channelId} category=${n.category} shortcut=${n.shortcutId} group=${n.group} isSummary=${(n.flags and Notification.FLAG_GROUP_SUMMARY) != 0}")
-//        Log.d("NotifListener", "conversation_title=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} is_group_conversation=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)}")
     }
 }

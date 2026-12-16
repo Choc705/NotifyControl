@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -28,4 +29,8 @@ interface RuleDao {
     //Counts the number of rules in the database
     @Query("SELECT COUNT(*) FROM rules")
     suspend fun count(): Int
+
+    //Edits the rule
+    @Update
+    suspend fun update(rule: Rule)
 }

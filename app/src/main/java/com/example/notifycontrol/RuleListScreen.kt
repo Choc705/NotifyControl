@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -23,9 +24,13 @@ import kotlinx.coroutines.launch
 
 //UI File
 
+//Helper for formatting time
+fun formatTime(millis: Long): String =
+    java.text.DateFormat.getDateTimeInstance().format(java.util.Date(millis))
+
 //Sets up UI for a single row/rule
 @Composable
-fun RuleRow(rule: Rule, onDelete: () -> Unit) {
+fun RuleRow(rule: Rule, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
     Row (
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -36,12 +41,15 @@ fun RuleRow(rule: Rule, onDelete: () -> Unit) {
             if (rule.channelId != null) {Text(text = rule.channelId)}
             if (rule.conversationId != null) {Text(text = rule.conversationId)}
             if (rule.senderName != null) {Text(text = rule.senderName)}
+            if (rule.intervalMs != null) {Text(text = "Every ${rule.intervalMs / 1000}s (${rule.overflowMode})")}
+            if (rule.action == Action.MUTE) {Text(text = if (rule.mutedUntil != null) formatTime(rule.mutedUntil) else "Forever")}
         }
+        Switch(checked = rule.enabled, onCheckedChange = onToggle)
         Button(onClick = onDelete) {Text("Delete")}
     }
 }
 
-//Sets up UI for the list of rules
+//Sets up UI for the list of rules (main screen)
 @Composable
 fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
     //remember(dao) makes Compose keep the same Flow object across redraws (without it, observeAll() would be called every time and create a new Flow)
@@ -54,7 +62,10 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
         items(rules, key = {it.id}) { rule ->
             RuleRow(
                 rule = rule,
-                onDelete = {scope.launch {dao.delete(rule)}}
+                //These set the RuleRow parameter functions
+                //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
+                onDelete = {scope.launch {dao.delete(rule)}},
+                onToggle = {checked -> scope.launch {dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
             )
         }
     }
