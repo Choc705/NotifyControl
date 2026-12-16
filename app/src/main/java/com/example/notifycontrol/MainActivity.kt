@@ -20,8 +20,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             NotifyControlTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
+                    RuleListScreen(
+                        dao = AppDatabase.get(applicationContext).ruleDao(),
                         modifier = Modifier.padding(innerPadding)
                     )
                 }

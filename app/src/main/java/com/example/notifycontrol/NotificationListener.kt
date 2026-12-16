@@ -53,6 +53,7 @@ class NotificationListener : NotificationListenerService() {
         loadJob?.cancel() //Prevents two collectors from running
         loadJob = scope.launch { //Launch starts a coroutine
             if (dao.count() == 0) { //No UI so adding hard coded rules for now
+                Log.d("NotifListener", "Table was empty, seeding default rules")
                 dao.insert(Rule(action = Action.THROTTLE, packageName = "com.google.android.apps.messaging", senderName = "(650) 555-1212", intervalMs = 10_000L, overflowMode = OverflowMode.SUMMARIZE))
                 dao.insert(Rule(action = Action.MUTE, packageName = "com.google.android.apps.messaging"))
             }
