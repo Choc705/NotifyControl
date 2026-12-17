@@ -16,10 +16,19 @@ import androidx.compose.ui.unit.dp
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 
 //UI File
@@ -57,16 +66,95 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
     val rules by flow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
-    LazyColumn(modifier = modifier) {
-        //key = {it.id} is telling UI list which row is which using the id
-        items(rules, key = {it.id}) { rule ->
-            RuleRow(
-                rule = rule,
-                //These set the RuleRow parameter functions
-                //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
-                onDelete = {scope.launch {dao.delete(rule)}},
-                onToggle = {checked -> scope.launch {dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
+    var showDialog by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier) {
+        //Add Rule button
+        Button(onClick = {showDialog = true}, modifier = Modifier.padding(16.dp)) { Text("Add Rule") }
+        LazyColumn(modifier = modifier) {
+            //key = {it.id} is telling UI list which row is which using the id
+            items(rules, key = {it.id}) { rule ->
+                RuleRow(
+                    rule = rule,
+                    //These set the RuleRow parameter functions
+                    //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
+                    onDelete = {scope.launch {dao.delete(rule)}},
+                    onToggle = {checked -> scope.launch {dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
+                )
+            }
+        }
+
+        if (showDialog) {
+            AddRuleDialog(
+                onSave = {rule -> null}, //placeholder
+                onDismiss = {showDialog = false}
             )
         }
     }
+
+}
+
+//Window for adding a rule that pops up
+@Composable
+fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
+    var packageName by remember { mutableStateOf("") }
+    var senderName by remember { mutableStateOf("") }
+    var conversationId by remember { mutableStateOf("") }
+    var channelId by remember { mutableStateOf("") }
+    var action by remember { mutableStateOf(Action.MUTE) }
+    var intervalText by remember { mutableStateOf("") }
+    var overflowMode by remember { mutableStateOf(OverflowMode.SUMMARIZE) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Rule") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(
+                    value = packageName,
+                    onValueChange = { packageName = it },
+                    label = { Text("App Package Name") },
+                    singleLine = true
+                )
+                OutlinedTextField(value = senderName, onValueChange = { senderName = it },
+                    label = { Text("Sender (optional)") }, singleLine = true)
+                OutlinedTextField(value = conversationId, onValueChange = { conversationId = it },
+                    label = {Text("Conversation (Optional)") }, singleLine = true)
+                OutlinedTextField(value = channelId, onValueChange = { channelId = it },
+                    label = {Text("Channel (optional)") }, singleLine = true)
+
+                Text("Action", style = MaterialTheme.typography.titleMedium)
+                Action.entries.forEach { a ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = action == a, onClick = {action = a})
+                        Text(a.name)
+                    }
+                }
+
+                if (action == Action.THROTTLE) {
+                    OutlinedTextField(
+                        value = intervalText,
+                        onValueChange = { intervalText = it },
+                        label = { Text("Interval (seconds)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    OverflowMode.entries.forEach { m ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = overflowMode == m, onClick = { overflowMode = m })
+                            Text(m.name)
+                        }
+                    }
+                }
+
+                if (error != null) {
+                    Text(text = error!!, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {Button(onClick = onDismiss) { Text("Save") } },
+        dismissButton = {Button(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
