@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 
 //UI File
@@ -72,6 +74,7 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
         //Add Rule button
         Button(onClick = {showDialog = true}, modifier = Modifier.padding(16.dp)) { Text("Add Rule") }
+        if (rules.isEmpty()) {Text(text = "No rules yet. Tap 'Add Rule' to get started!")}
         LazyColumn(modifier = modifier) {
             //key = {it.id} is telling UI list which row is which using the id
             items(rules, key = {it.id}) { rule ->
@@ -122,15 +125,15 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = packageName,
-                    onValueChange = { packageName = it },
+                    onValueChange = { packageName = it; error = null },
                     label = { Text("App Package Name") },
                     singleLine = true
                 )
-                OutlinedTextField(value = senderName, onValueChange = { senderName = it },
+                OutlinedTextField(value = senderName, onValueChange = { senderName = it; error = null },
                     label = { Text("Sender (optional)") }, singleLine = true)
-                OutlinedTextField(value = conversationId, onValueChange = { conversationId = it },
+                OutlinedTextField(value = conversationId, onValueChange = { conversationId = it; error = null },
                     label = {Text("Conversation (Optional)") }, singleLine = true)
-                OutlinedTextField(value = channelId, onValueChange = { channelId = it },
+                OutlinedTextField(value = channelId, onValueChange = { channelId = it; error = null },
                     label = {Text("Channel (optional)") }, singleLine = true)
 
                 Text("Action", style = MaterialTheme.typography.titleMedium)
@@ -144,7 +147,7 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                 if (action == Action.THROTTLE) {
                     OutlinedTextField(
                         value = intervalText,
-                        onValueChange = { intervalText = it },
+                        onValueChange = { intervalText = it; error = null },
                         label = { Text("Interval (seconds)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -170,7 +173,8 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                     var intervalMs: Long? = null
                     if (action == Action.THROTTLE) {
                         val seconds = intervalText.toLongOrNull()
-                        require(seconds != null && seconds > 0) { "Interval must be a positive number (s)"}
+                        require(seconds != null && seconds > 0) { "Interval must be a positive number (in seconds)"}
+                        require(seconds <= 86400) { "Interval limit is 86,400s (1 Day)"}
                         intervalMs = seconds * 1000
                     }
 
