@@ -1,6 +1,7 @@
 package com.example.notifycontrol
 
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,7 +87,14 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
         if (showDialog) {
             AddRuleDialog(
-                onSave = {rule -> null}, //placeholder
+                onSave = {rule ->
+                    try {
+                        dao.insert(rule)
+                        null
+                    } catch (e: SQLiteConstraintException) {
+                        "A rule for that source already exists."
+                    }
+                },
                 onDismiss = {showDialog = false}
             )
         }
@@ -154,7 +162,40 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                 }
             }
         },
-        confirmButton = {Button(onClick = onDismiss) { Text("Save") } },
+        confirmButton = { //Button functionality for saving a rule
+            Button(onClick = {
+                val rule = try {
+                    require(packageName.isNotBlank()) { "Package name is required" }
+
+                    var intervalMs: Long? = null
+                    if (action == Action.THROTTLE) {
+                        val seconds = intervalText.toLongOrNull()
+                        require(seconds != null && seconds > 0) { "Interval must be a positive number (s)"}
+                        intervalMs = seconds * 1000
+                    }
+
+                    Rule(
+                        action = action,
+                        packageName = packageName.trim(),
+                        channelId = channelId.trim().takeIf { it.isNotEmpty() },
+                        conversationId = conversationId.trim().takeIf { it.isNotEmpty() },
+                        senderName = senderName.trim().takeIf { it.isNotEmpty() },
+                        intervalMs = intervalMs,
+                        overflowMode = if (action == Action.THROTTLE) overflowMode else null
+                    )
+                } catch (e: IllegalArgumentException) {
+                    error = e.message
+                    null
+                }
+
+                if (rule != null) {
+                    scope.launch {
+                        val problem = onSave(rule)
+                        if (problem == null) onDismiss() else error = problem
+                    }
+                }
+            }) { Text("Save") }
+        },
         dismissButton = {Button(onClick = onDismiss) { Text("Cancel") } }
     )
 }
