@@ -14,11 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -31,7 +29,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.KeyboardType
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -56,6 +53,24 @@ val mutePresets = listOf(
     MutePreset("Forever", null)
 )
 
+data class IntervalPreset(val label: String, val ms: Long) // Perhaps edit this later to enter a specific number and make a dropdown for units (seconds, hours, days)
+val intervalPresets = listOf(
+    IntervalPreset("5 seconds", 5_000L),
+    IntervalPreset("10 seconds", 10_000L),
+    IntervalPreset("30 seconds", 30_000L),
+    IntervalPreset("1 minute", 60_000L),
+    IntervalPreset("2 minutes", 2 * 60_000L),
+    IntervalPreset("5 minutes", 5 * 60_000L),
+    IntervalPreset("10 minutes", 10 * 60_000L),
+    IntervalPreset("15 minutes", 15 * 60_000L),
+    IntervalPreset("30 minutes", 30 * 60_000L),
+    IntervalPreset("1 hour", 60 * 60_000L),
+    IntervalPreset("2 hours", 2 * 60 * 60_000L),
+    IntervalPreset("4 hours", 4 * 60 * 60_000L),
+    IntervalPreset("8 hours", 8 * 60 * 60_000L),
+    IntervalPreset("1 day", 24 * 60 * 60_000L)
+)
+
 //Sets up UI for a single row/rule
 @Composable
 fun RuleRow(rule: Rule, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
@@ -69,7 +84,7 @@ fun RuleRow(rule: Rule, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
             if (rule.channelId != null) {Text(text = rule.channelId)}
             if (rule.conversationId != null) {Text(text = rule.conversationId)}
             if (rule.senderName != null) {Text(text = rule.senderName)}
-            if (rule.intervalMs != null) {Text(text = "Every ${rule.intervalMs / 1000}s (${rule.overflowMode})")}
+            if (rule.intervalMs != null) {Text(text = "Every ${formatDuration(rule.intervalMs)} (${rule.overflowMode})")}
             if (rule.action == Action.MUTE) {
                 val now = System.currentTimeMillis()
                 val label = when {
@@ -142,7 +157,7 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
     var conversationId by remember { mutableStateOf("") }
     var channelId by remember { mutableStateOf("") }
     var action by remember { mutableStateOf(Action.MUTE) }
-    var intervalText by remember { mutableStateOf("") }
+    var intervalIndex by remember { mutableFloatStateOf(3f) } //1 minute default start
     var overflowMode by remember { mutableStateOf(OverflowMode.SUMMARIZE) }
     var muteIndex by remember { mutableFloatStateOf(2f) } //1 hour default start
     var error by remember { mutableStateOf<String?>(null) }
@@ -175,13 +190,9 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                 }
 
                 if (action == Action.THROTTLE) {
-                    OutlinedTextField(
-                        value = intervalText,
-                        onValueChange = { intervalText = it; error = null },
-                        label = { Text("Interval (seconds)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                    )
+                    Text("Allow one notification every:", style = MaterialTheme.typography.titleMedium)
+                    PresetSlider(intervalPresets.map { it.label }, intervalIndex) { intervalIndex = it }
+
                     OverflowMode.entries.forEach { m ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = overflowMode == m, onClick = { overflowMode = m })
@@ -189,14 +200,8 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                         }
                     }
                 } else if (action == Action.MUTE) {
-                    Text("Mute For:", style = MaterialTheme.typography.titleMedium)
-                    Slider(
-                        value = muteIndex,
-                        onValueChange = { muteIndex = it },
-                        valueRange = 0f..(mutePresets.size - 1).toFloat(),
-                        steps = mutePresets.size - 2
-                    )
-                    Text(mutePresets[muteIndex.roundToInt()].label)
+                    Text("Mute for:", style = MaterialTheme.typography.titleMedium)
+                    PresetSlider(mutePresets.map { it.label }, muteIndex) { muteIndex = it }
                 }
 
                 if (error != null) {
@@ -209,13 +214,7 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                 val rule = try {
                     require(packageName.isNotBlank()) { "Package name is required" }
 
-                    var intervalMs: Long? = null
-                    if (action == Action.THROTTLE) {
-                        val seconds = intervalText.toLongOrNull()
-                        require(seconds != null && seconds > 0) { "Interval must be a positive number (in seconds)"}
-                        require(seconds <= 86400) { "Interval limit is 86,400s (1 Day)"}
-                        intervalMs = seconds * 1000
-                    }
+                    val intervalMs: Long? = if (action == Action.THROTTLE) intervalPresets[intervalIndex.roundToInt()].ms else null
 
                     val mutedUntil: Long? = if (action == Action.MUTE) {
                         mutePresets[muteIndex.roundToInt()].durationMs?.let { System.currentTimeMillis() + it }
@@ -247,4 +246,27 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
         },
         dismissButton = {Button(onClick = onDismiss) { Text("Cancel") } }
     )
+}
+
+@Composable
+fun PresetSlider(labels: List<String>, index: Float, onIndexChange: (Float) -> Unit) {
+    Slider(
+        value = index,
+        onValueChange = onIndexChange,
+        valueRange = 0f..(labels.size - 1).toFloat(),
+        steps = labels.size - 2
+    )
+    Text(labels[index.roundToInt()])
+}
+
+fun formatDuration(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return listOfNotNull(
+        if (hours > 0) "$hours hr" else null,
+        if (minutes > 0) "$minutes min" else null,
+        if (seconds > 0) "$seconds sec" else null
+    ).joinToString(" ")
 }
