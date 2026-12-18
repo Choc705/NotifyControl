@@ -24,21 +24,38 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 //UI File
 
 //Helper for formatting time
 fun formatTime(millis: Long): String =
     java.text.DateFormat.getDateTimeInstance().format(java.util.Date(millis))
+
+//Mute time slider presets
+data class MutePreset(val label: String, val durationMs: Long?) //null = forever
+val mutePresets = listOf(
+    MutePreset("15 minutes", 15 * 60_000L),
+    MutePreset("30 minutes", 30 * 60_000L),
+    MutePreset("1 hour", 60 * 60_000L),
+    MutePreset("2 hours", 2 * 60 * 60_000L),
+    MutePreset("4 hours", 4 * 60 * 60_000L),
+    MutePreset("8 hours", 8 * 60 * 60_000L),
+    MutePreset("1 day", 24 * 60 * 60_000L),
+    MutePreset("2 days", 2 * 24 * 60 * 60_000L),
+    MutePreset("1 week", 7 * 24 * 60 * 60_000L),
+    MutePreset("Forever", null)
+)
 
 //Sets up UI for a single row/rule
 @Composable
@@ -115,6 +132,7 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
     var action by remember { mutableStateOf(Action.MUTE) }
     var intervalText by remember { mutableStateOf("") }
     var overflowMode by remember { mutableStateOf(OverflowMode.SUMMARIZE) }
+    var muteIndex by remember { mutableFloatStateOf(2f) } //1 hour default start
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -158,6 +176,15 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                             Text(m.name)
                         }
                     }
+                } else if (action == Action.MUTE) {
+                    Text("Mute For:", style = MaterialTheme.typography.titleMedium)
+                    Slider(
+                        value = muteIndex,
+                        onValueChange = { muteIndex = it },
+                        valueRange = 0f..(mutePresets.size - 1).toFloat(),
+                        steps = mutePresets.size - 2
+                    )
+                    Text(mutePresets[muteIndex.roundToInt()].label)
                 }
 
                 if (error != null) {
@@ -178,6 +205,10 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                         intervalMs = seconds * 1000
                     }
 
+                    val mutedUntil: Long? = if (action == Action.MUTE) {
+                        mutePresets[muteIndex.roundToInt()].durationMs?.let { System.currentTimeMillis() + it }
+                    } else null
+
                     Rule(
                         action = action,
                         packageName = packageName.trim(),
@@ -185,6 +216,7 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                         conversationId = conversationId.trim().takeIf { it.isNotEmpty() },
                         senderName = senderName.trim().takeIf { it.isNotEmpty() },
                         intervalMs = intervalMs,
+                        mutedUntil = mutedUntil,
                         overflowMode = if (action == Action.THROTTLE) overflowMode else null
                     )
                 } catch (e: IllegalArgumentException) {
