@@ -20,6 +20,7 @@ data class Rule(
     val conversationId: String? = null,
     val senderName: String? = null,
     val mutedUntil: Long? = null, // null = forever for MUTE actions, enforced as null by other actions but ignored by the logic
+    val muteDurationMs: Long? = null, // null for forever and non-MUTE rules
     val intervalMs: Long? = null,
     val overflowMode: OverflowMode? = null,
     val enabled: Boolean = true,
@@ -29,9 +30,10 @@ data class Rule(
         require(packageName.isNotBlank())
         require(scopeKey == buildScopeKey(packageName, channelId, conversationId, senderName)) {"scopeKey doesn't match the scope fields"}
         when (action) {
-            Action.THROTTLE -> require(intervalMs != null && overflowMode != null && mutedUntil == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil"}
-            Action.MUTE -> require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
-            Action.ALLOW -> require(mutedUntil == null && intervalMs == null && overflowMode == null) {"ALLOW can't have intervalMs, overflowMode, or mutedUntil"}
+            Action.THROTTLE -> require(intervalMs != null && overflowMode != null && mutedUntil == null && muteDurationMs == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil or muteDurationMs"}
+            Action.MUTE -> {require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
+                require((mutedUntil == null) == (muteDurationMs == null)) {"mutedUntil and muteDurationMs can only either both be null or both be non-null"}}
+            Action.ALLOW -> require(mutedUntil == null && intervalMs == null && overflowMode == null && muteDurationMs == null) {"ALLOW can't have intervalMs, overflowMode, mutedUntil, or muteDurationMs"}
         }
     }
 }
@@ -63,3 +65,5 @@ fun matches(rule: Rule, info: NotifInfo): Boolean {
             && (rule.conversationId == null || rule.conversationId == info.conversationId)
             && (rule.channelId == null || rule.channelId == info.channelId))
 }
+
+fun isExpired(rule: Rule, now: Long): Boolean = (rule.mutedUntil != null && now >= rule.mutedUntil)

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -71,9 +70,17 @@ fun RuleRow(rule: Rule, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
             if (rule.conversationId != null) {Text(text = rule.conversationId)}
             if (rule.senderName != null) {Text(text = rule.senderName)}
             if (rule.intervalMs != null) {Text(text = "Every ${rule.intervalMs / 1000}s (${rule.overflowMode})")}
-            if (rule.action == Action.MUTE) {Text(text = if (rule.mutedUntil != null) formatTime(rule.mutedUntil) else "Forever")}
+            if (rule.action == Action.MUTE) {
+                val now = System.currentTimeMillis()
+                val label = when {
+                    isExpired(rule, now) -> "Mute expired"
+                    rule.mutedUntil != null -> "Muted until ${formatTime(rule.mutedUntil)}"
+                    else -> "Forever"
+                }
+                Text(text = label)
+            }
         }
-        Switch(checked = rule.enabled, onCheckedChange = onToggle)
+        Switch(checked = rule.enabled && !isExpired(rule, System.currentTimeMillis()), onCheckedChange = onToggle)
         Button(onClick = onDelete) {Text("Delete")}
     }
 }
@@ -100,7 +107,12 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
                     //These set the RuleRow parameter functions
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
                     onDelete = {scope.launch {dao.delete(rule)}},
-                    onToggle = {checked -> scope.launch {dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
+                    onToggle = {checked -> scope.launch {
+                        if (checked && rule.action == Action.MUTE && rule.muteDurationMs != null) {
+                            dao.update(rule.copy(enabled = true, mutedUntil = System.currentTimeMillis() + rule.muteDurationMs))
+                        } else {
+                            dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
+                        }
                 )
             }
         }
@@ -217,7 +229,8 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                         senderName = senderName.trim().takeIf { it.isNotEmpty() },
                         intervalMs = intervalMs,
                         mutedUntil = mutedUntil,
-                        overflowMode = if (action == Action.THROTTLE) overflowMode else null
+                        overflowMode = if (action == Action.THROTTLE) overflowMode else null,
+                        muteDurationMs = if (action == Action.MUTE) mutePresets[muteIndex.roundToInt()].durationMs else null
                     )
                 } catch (e: IllegalArgumentException) {
                     error = e.message
