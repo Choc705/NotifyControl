@@ -1,7 +1,15 @@
 package com.example.notifycontrol
 
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteConstraintException
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +27,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -29,6 +39,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -37,6 +51,67 @@ import kotlin.math.roundToInt
 //Helper for formatting time
 fun formatTime(millis: Long): String =
     java.text.DateFormat.getDateTimeInstance().format(java.util.Date(millis))
+
+//Returns set of package names that currently hold notification access
+fun isListenerEnabled(context: Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+@Composable
+fun SetupBanner(message: String, buttonText: String, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(message)
+            Button(onClick = onClick, modifier = Modifier.padding(top = 8.dp)) {
+                Text(buttonText)
+            }
+        }
+    }
+}
+
+@Composable
+fun SetupBanners() {
+    val context = LocalContext.current
+    var accessGranted by remember { mutableStateOf(isListenerEnabled(context)) }
+    var notificationsAllowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationsAllowed) {
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        accessGranted = isListenerEnabled(context)
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    if (!accessGranted) {
+        SetupBanner(
+            message = "NotifyControl needs notification access to see and manage your notifications.",
+            buttonText = "Open Settings",
+            onClick = {
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        )
+    }
+    if (!notificationsAllowed) {
+        SetupBanner(
+            message = "Outgoing notifications are blocked, so throttle summaries can't be shown.",
+            buttonText = "Open notification settings",
+            onClick = {
+                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }
+        )
+    }
+}
 
 //Mute time slider presets
 data class MutePreset(val label: String, val durationMs: Long?) //null = forever
@@ -110,11 +185,15 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
     var showDialog by remember { mutableStateOf(false) }
 
+
     Column(modifier = modifier) {
+        //Set up banners for permissions
+        SetupBanners()
+
         //Add Rule button
         Button(onClick = {showDialog = true}, modifier = Modifier.padding(16.dp)) { Text("Add Rule") }
         if (rules.isEmpty()) {Text(text = "No rules yet. Tap 'Add Rule' to get started!")}
-        LazyColumn(modifier = modifier) {
+        LazyColumn(modifier = Modifier.weight(1f)) {
             //key = {it.id} is telling UI list which row is which using the id
             items(rules, key = {it.id}) { rule ->
                 RuleRow(

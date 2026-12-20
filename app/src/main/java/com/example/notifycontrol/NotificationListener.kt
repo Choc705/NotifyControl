@@ -3,7 +3,6 @@ package com.example.notifycontrol
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -15,6 +14,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+
+const val DIGEST_CHANNEL_ID = "digest_channel"
 
 class NotificationListener : NotificationListenerService() {
 
@@ -40,13 +41,15 @@ class NotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         Log.d("NotifListener", "Listener connected")
 
+        notificationManager.deleteNotificationChannel("test_channel") //deleting old test channel
+
         //Create notification channel
-        val channel = NotificationChannel(
-            "test_channel",
-            "Test Channel",
-            NotificationManager.IMPORTANCE_DEFAULT
-        )
-        notificationManager.createNotificationChannel(channel)
+        val digestChannel = NotificationChannel(
+            DIGEST_CHANNEL_ID,
+            "Summaries",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply { description = "Summaries of notifications that NotifyControl suppressed" }
+        notificationManager.createNotificationChannel(digestChannel)
 
         //Get the ruleDao from AppDatabase.kt
         val dao = AppDatabase.get(applicationContext).ruleDao()
@@ -119,7 +122,7 @@ class NotificationListener : NotificationListenerService() {
                         } catch (_: Exception) {title}
 
                         //Build replacement notif for summary
-                        val replacement = NotificationCompat.Builder(this, "test_channel") //EDIT CHANNELS LATER
+                        val replacement = NotificationCompat.Builder(this, DIGEST_CHANNEL_ID) // Summary notifications go to the digest_channel
                             .setSmallIcon(android.R.drawable.ic_dialog_info)
                             .setContentTitle("Summary")
                             .setContentText("${suppressedCount[winner.id]} more from $summaryName")
