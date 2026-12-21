@@ -28,6 +28,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -148,14 +154,14 @@ val intervalPresets = listOf(
 
 //Sets up UI for a single row/rule
 @Composable
-fun RuleRow(rule: Rule, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+fun RuleRow(rule: Rule, appLabel: String, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
     Row (
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = rule.action.name, style = MaterialTheme.typography.titleMedium)
-            Text(text = rule.packageName)
+            Text(text = appLabel)
             if (rule.channelId != null) {Text(text = rule.channelId)}
             if (rule.conversationId != null) {Text(text = rule.conversationId)}
             if (rule.senderName != null) {Text(text = rule.senderName)}
@@ -185,6 +191,8 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
     var showDialog by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val labels = remember { getInstalledApps(context).associate { it.packageName to it.label } }
 
     Column(modifier = modifier) {
         //Set up banners for permissions
@@ -198,6 +206,7 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
             items(rules, key = {it.id}) { rule ->
                 RuleRow(
                     rule = rule,
+                    appLabel = labels[rule.packageName] ?: rule.packageName,
                     //These set the RuleRow parameter functions
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
                     onDelete = {scope.launch {dao.delete(rule)}},
@@ -247,11 +256,12 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
         title = { Text("Add Rule") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = packageName,
-                    onValueChange = { packageName = it; error = null },
-                    label = { Text("App Package Name") },
-                    singleLine = true
+                val context = LocalContext.current
+                val apps = remember { getInstalledApps(context) }
+                AppPicker(
+                    apps = apps,
+                    selectedPackage = packageName,
+                    onSelect = {packageName = it.packageName; error = null}
                 )
                 OutlinedTextField(value = senderName, onValueChange = { senderName = it; error = null },
                     label = { Text("Sender (optional)") }, singleLine = true)
@@ -348,4 +358,49 @@ fun formatDuration(ms: Long): String {
         if (minutes > 0) "$minutes min" else null,
         if (seconds > 0) "$seconds sec" else null
     ).joinToString(" ")
+}
+
+//Dropdown for picking the app for rules
+@OptIn(ExperimentalMaterial3Api::class) //Acknowledges to the compiler that these APIs are marked as experimental
+@Composable
+fun AppPicker(
+    apps: List<InstalledApp>,
+    selectedPackage: String,
+    onSelect: (InstalledApp) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) } //Dropdown open/closed state
+    var query by remember { mutableStateOf("") } // Search
+
+    val selectedLabel = apps.find { it.packageName == selectedPackage }?.label ?: ""
+    val filtered = apps.filter { it.label.contains(query, ignoreCase = true) } //Filtered based on search query
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it }
+    ) {
+        OutlinedTextField(
+            value = if (expanded) query else selectedLabel,
+            onValueChange = { query = it; expanded = true },
+            label = { Text("App") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }, //trailingIcon is the little arrow
+            singleLine = true,
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
+        )
+
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false; query = "" }
+        ) {
+            filtered.forEach { app ->
+                DropdownMenuItem(
+                    text = { Text(app.label) },
+                    onClick = {
+                        onSelect(app)
+                        expanded = false
+                        query = ""
+                    }
+                )
+            }
+        }
+    }
 }
