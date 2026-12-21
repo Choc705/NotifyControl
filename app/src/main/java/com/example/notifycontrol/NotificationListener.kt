@@ -3,10 +3,12 @@ package com.example.notifycontrol
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.os.BundleCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -72,8 +74,18 @@ class NotificationListener : NotificationListenerService() {
 
     //When a notification is posted
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val n = sbn.notification
+        val msgs = BundleCompat.getParcelableArray(n.extras, Notification.EXTRA_MESSAGES, Parcelable::class.java)
+        Log.d("NotifDebug", "pkg=${sbn.packageName} channel=${n.channelId} shortcut=${n.shortcutId} " +
+                "isGroup=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)} " +
+                "convTitle=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} " +
+                "title=${n.extras.getString(Notification.EXTRA_TITLE)} " +
+                "flags=${n.flags} msgCount=${msgs?.size}")
+
         if (sbn.packageName == packageName) {return} //Prevents infinite recursion
         if (sbn.isOngoing) {return} //Ignores ongoing notifs e.g. music player, running timer, file download, "App doing work in background", etc.
+
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return // Don't count gc summaries
 
         val title = sbn.notification.extras.getString(Notification.EXTRA_TITLE) //Notif title (e.g. person's phone number)
         if (title == null) {return} //NOTE: App-level rules without a title might need to be let through, maybe edit later
@@ -82,6 +94,8 @@ class NotificationListener : NotificationListenerService() {
 
         val info = extractInfo(sbn)
         val now = System.currentTimeMillis()
+
+        Log.d("NotifDebug", "info=$info")
 
         //Find best matching rule, return if found none
         val winner = rules
