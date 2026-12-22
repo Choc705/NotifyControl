@@ -21,7 +21,8 @@ class MainActivity : ComponentActivity() {
             NotifyControlTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     RuleListScreen(
-                        dao = AppDatabase.get(applicationContext).ruleDao(),
+                        rDao = AppDatabase.get(applicationContext).ruleDao(),
+                        seenDao = AppDatabase.get(applicationContext).seenSourceDao(),
                         modifier = Modifier.padding(innerPadding)
                     )
                 }

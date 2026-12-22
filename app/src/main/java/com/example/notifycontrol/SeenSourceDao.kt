@@ -42,7 +42,13 @@ interface SeenSourceDao {
     ORDER BY MAX(lastSeen) DESC""")
     fun observeSenders(pkg: String, conversationId: String?): Flow<List<String>>
 
-    @Query("DELETE FROM seenSources WHERE lastSeen < :cutoff")
+    @Query("DELETE FROM seenSources WHERE lastSeen < :cutoff AND conversationId NOT IN (SELECT conversationId FROM rules WHERE conversationId IS NOT NULL)")
     suspend fun pruneOlderThan(cutoff: Long)
+
+    @Query("""SELECT conversationId, MAX(conversationLabel) AS conversationLabel
+        FROM seenSources
+        WHERE conversationId IS NOT NULL
+        GROUP BY conversationId""")
+    fun observeAllConversationLabels(): Flow<List<ConversationOption>>
 }
 

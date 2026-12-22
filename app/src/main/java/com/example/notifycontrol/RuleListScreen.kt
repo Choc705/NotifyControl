@@ -155,7 +155,7 @@ val intervalPresets = listOf(
 
 //Sets up UI for a single row/rule
 @Composable
-fun RuleRow(rule: Rule, appLabel: String, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
     Row (
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -164,7 +164,7 @@ fun RuleRow(rule: Rule, appLabel: String, onToggle: (Boolean) -> Unit, onDelete:
             Text(text = rule.action.name, style = MaterialTheme.typography.titleMedium)
             Text(text = appLabel)
             if (rule.channelId != null) {Text(text = rule.channelId)}
-            if (rule.conversationId != null) {Text(text = rule.conversationId)}
+            if (rule.conversationId != null) {Text(text = conversationLabel ?: "Unnamed chat")}
             if (rule.senderName != null) {Text(text = rule.senderName)}
             if (rule.intervalMs != null) {Text(text = "Every ${formatDuration(rule.intervalMs)} (${rule.overflowMode})")}
             if (rule.action == Action.MUTE) {
@@ -184,9 +184,9 @@ fun RuleRow(rule: Rule, appLabel: String, onToggle: (Boolean) -> Unit, onDelete:
 
 //Sets up UI for the list of rules (main screen)
 @Composable
-fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
-    //remember(dao) makes Compose keep the same Flow object across redraws (without it, observeAll() would be called every time and create a new Flow)
-    val flow = remember(dao) {dao.observeAll()}
+fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = Modifier) {
+    //remember(rDao) makes Compose keep the same Flow object across redraws (without it, observeAll() would be called every time and create a new Flow)
+    val flow = remember(rDao) {rDao.observeAll()}
     val rules by flow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
@@ -194,6 +194,14 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
     val context = LocalContext.current
     val labels = remember { getInstalledApps(context).associate { it.packageName to it.label } }
+
+    val labelFlow = remember(seenDao) { seenDao.observeAllConversationLabels() }
+    val labelRows by labelFlow.collectAsState(initial = emptyList())
+    val conversationLabels = remember(labelRows) {
+        labelRows.mapNotNull { row ->
+            row.conversationLabel?.let { label -> row.conversationId to label}
+        }.toMap()
+    }
 
     Column(modifier = modifier) {
         //Set up banners for permissions
@@ -208,14 +216,15 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
                 RuleRow(
                     rule = rule,
                     appLabel = labels[rule.packageName] ?: rule.packageName,
+                    conversationLabel = rule.conversationId?.let { conversationLabels[it] },
                     //These set the RuleRow parameter functions
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
-                    onDelete = {scope.launch {dao.delete(rule)}},
+                    onDelete = {scope.launch {rDao.delete(rule)}},
                     onToggle = {checked -> scope.launch {
                         if (checked && rule.action == Action.MUTE && rule.muteDurationMs != null) {
-                            dao.update(rule.copy(enabled = true, mutedUntil = System.currentTimeMillis() + rule.muteDurationMs))
+                            rDao.update(rule.copy(enabled = true, mutedUntil = System.currentTimeMillis() + rule.muteDurationMs))
                         } else {
-                            dao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
+                            rDao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
                         }
                 )
             }
@@ -226,7 +235,7 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
                 seenDao = AppDatabase.get(context).seenSourceDao(),
                 onSave = {rule ->
                     try {
-                        dao.insert(rule)
+                        rDao.insert(rule)
                         null
                     } catch (e: SQLiteConstraintException) {
                         "A rule for that source already exists."
