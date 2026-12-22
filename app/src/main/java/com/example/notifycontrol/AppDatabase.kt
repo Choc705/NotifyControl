@@ -13,9 +13,17 @@ val MIGRATION_1_2 = object : Migration(1,2) {
     }
 }
 
-@Database(entities = [Rule::class], version = 2, exportSchema = false)
+val MIGRATION_2_3 = object : Migration(2,3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `seenSources` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `packageName` TEXT NOT NULL, `conversationId` TEXT, `conversationLabel` TEXT, `senderName` TEXT, `lastSeen` INTEGER NOT NULL, `seenKey` TEXT NOT NULL)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_seenSources_seenKey` ON `seenSources` (`seenKey`)")
+    }
+}
+
+@Database(entities = [Rule::class, SeenSource::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun ruleDao(): RuleDao
+    abstract fun seenSourceDao(): SeenSourceDao
 
     //Equivalent of static member
     companion object {
@@ -32,7 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder( //Builds database
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "notifycontrol.db").addMigrations(MIGRATION_1_2).build().also { instance = it}
+                    "notifycontrol.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it}
             }
         }
     }
