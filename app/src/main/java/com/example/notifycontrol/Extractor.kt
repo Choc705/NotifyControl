@@ -3,8 +3,12 @@ package com.example.notifycontrol
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.toBitmap
 
 //Fills in NotifInfo
 fun extractInfo(sbn: StatusBarNotification): NotifInfo {
@@ -40,3 +44,13 @@ fun getInstalledApps(context: Context): List<InstalledApp> {
         .filter { it.packageName != context.packageName } //Leaves out this app itself
         .sortedBy { it.label.lowercase() } //Orders alphabetically
 }
+
+fun loadAppIcon(context: Context, packageName: String): ImageBitmap? =
+    try {
+        context.packageManager
+            .getApplicationIcon(packageName)
+            .toBitmap(96, 96)
+            .asImageBitmap()
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
+    }

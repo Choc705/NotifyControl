@@ -10,10 +10,14 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -29,12 +33,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -43,18 +49,25 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.exp
 import kotlin.math.roundToInt
-
 //UI File
 
 //Helper for formatting time
@@ -157,37 +170,59 @@ val intervalPresets = listOf(
 
 //Sets up UI for a single row/rule
 @Composable
-fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
-    Row (
-        modifier = Modifier.fillMaxWidth().padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, icon: ImageBitmap?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+    OutlinedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.outlinedCardColors(containerColor = Color(0xFF1B2E4D)),
+        border = BorderStroke(1.5.dp, Color(0xFF041229))
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = rule.action.name, style = MaterialTheme.typography.titleMedium)
-            Text(text = appLabel)
-            if (rule.channelId != null) {Text(text = rule.channelId)}
-            if (rule.conversationId != null) {Text(text = conversationLabel ?: "Unnamed chat")}
-            if (rule.senderName != null) {Text(text = rule.senderName)}
-            if (rule.intervalMs != null) {Text(text = "Every ${formatDuration(rule.intervalMs)} (${rule.overflowMode})")}
-            if (rule.action == Action.MUTE) {
-                val now = System.currentTimeMillis()
-                val label = when {
-                    isExpired(rule, now) -> "Mute expired"
-                    rule.mutedUntil != null -> "Muted until ${formatTime(rule.mutedUntil)}"
-                    else -> "Forever"
+        Row (
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp))
+                )
+            } else {
+                Spacer(Modifier.size(40.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = rule.action.name, style = MaterialTheme.typography.titleMedium)
+                Text(text = appLabel)
+                if (rule.channelId != null) {Text(text = rule.channelId)}
+                if (rule.conversationId != null) {Text(text = conversationLabel ?: "Unnamed chat")}
+                if (rule.senderName != null) {Text(text = rule.senderName)}
+                if (rule.intervalMs != null) {Text(text = "Every ${formatDuration(rule.intervalMs)} (${rule.overflowMode})")}
+                if (rule.action == Action.MUTE) {
+                    val now = System.currentTimeMillis()
+                    val label = when {
+                        isExpired(rule, now) -> "Mute expired"
+                        rule.mutedUntil != null -> "Muted until ${formatTime(rule.mutedUntil)}"
+                        else -> "Forever"
+                    }
+                    Text(text = label)
                 }
-                Text(text = label)
+            }
+            Column(modifier = Modifier.weight(0.5f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Switch(checked = rule.enabled && !isExpired(rule, System.currentTimeMillis()), onCheckedChange = onToggle)
+                Spacer(Modifier.size(15.dp))
+                Button(
+                    onClick = onDelete,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {Text("Delete")}
             }
         }
-        Switch(checked = rule.enabled && !isExpired(rule, System.currentTimeMillis()), onCheckedChange = onToggle)
-        Button(
-            onClick = onDelete,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError
-            )
-        ) {Text("Delete")}
     }
+
 }
 
 //Sets up UI for the list of rules (main screen)
@@ -204,12 +239,22 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
     val context = LocalContext.current
     val labels = remember { getInstalledApps(context).associate { it.packageName to it.label } }
 
+    //Map for labels
     val labelFlow = remember(seenDao) { seenDao.observeAllConversationLabels() }
     val labelRows by labelFlow.collectAsState(initial = emptyList())
     val conversationLabels = remember(labelRows) {
         labelRows.mapNotNull { row ->
             row.conversationLabel?.let { label -> row.conversationId to label}
         }.toMap()
+    }
+
+    //Loads app icons
+    val icons by produceState(initialValue = emptyMap<String, ImageBitmap>(), rules) {
+        value = withContext(Dispatchers.Default) {
+            rules.map { it.packageName }.distinct()
+                .mapNotNull { pkg -> loadAppIcon(context, pkg)?.let { pkg to it } }
+                .toMap()
+        }
     }
 
     Column(modifier = modifier) {
@@ -232,6 +277,7 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                     rule = rule,
                     appLabel = labels[rule.packageName] ?: rule.packageName,
                     conversationLabel = rule.conversationId?.let { conversationLabels[it] },
+                    icon = icons[rule.packageName],
                     //These set the RuleRow parameter functions
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
                     onDelete = { ruleToDelete = rule },
