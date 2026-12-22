@@ -8,7 +8,6 @@ import android.database.sqlite.SQLiteConstraintException
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
@@ -34,7 +33,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -66,7 +64,6 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.exp
 import kotlin.math.roundToInt
 //UI File
 
@@ -203,7 +200,7 @@ fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, icon: Imag
                     val now = System.currentTimeMillis()
                     val label = when {
                         isExpired(rule, now) -> "Mute expired"
-                        rule.mutedUntil != null -> "Muted until ${formatTime(rule.mutedUntil)}"
+                        rule.expiresAt != null -> "Muted until ${formatTime(rule.expiresAt)}"
                         else -> "Forever"
                     }
                     Text(text = label)
@@ -282,8 +279,8 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
                     onDelete = { ruleToDelete = rule },
                     onToggle = {checked -> scope.launch {
-                        if (checked && rule.action == Action.MUTE && rule.muteDurationMs != null) {
-                            rDao.update(rule.copy(enabled = true, mutedUntil = System.currentTimeMillis() + rule.muteDurationMs))
+                        if (checked && rule.action == Action.MUTE && rule.durationMs != null) {
+                            rDao.update(rule.copy(enabled = true, expiresAt = System.currentTimeMillis() + rule.durationMs))
                         } else {
                             rDao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
                         }
@@ -439,9 +436,9 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
                         conversationId = conversationId.trim().takeIf { it.isNotEmpty() },
                         senderName = senderName.trim().takeIf { it.isNotEmpty() },
                         intervalMs = intervalMs,
-                        mutedUntil = mutedUntil,
+                        expiresAt = mutedUntil,
                         overflowMode = if (action == Action.THROTTLE) overflowMode else null,
-                        muteDurationMs = if (action == Action.MUTE) mutePresets[muteIndex.roundToInt()].durationMs else null
+                        durationMs = if (action == Action.MUTE) mutePresets[muteIndex.roundToInt()].durationMs else null
                     )
                 } catch (e: IllegalArgumentException) {
                     error = e.message
