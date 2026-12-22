@@ -148,7 +148,7 @@ class NotificationListener : NotificationListenerService() {
             //Allow rule returns without cancelling (posts notif normally)
             Action.ALLOW -> return
             Action.MUTE -> {
-                //Cancels notif if time is up or if mutedUntil is null (set to forever) (filtered for this during match)
+                //Cancels notif if time is up or if expiresAt is null (set to forever) (filtered for this during match)
                 cancelNotification(sbn.key)
             }
             Action.THROTTLE -> {

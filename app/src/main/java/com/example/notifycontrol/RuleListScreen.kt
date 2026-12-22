@@ -133,18 +133,19 @@ fun SetupBanners() {
 }
 
 //Mute time slider presets
-data class MutePreset(val label: String, val durationMs: Long?) //null = forever
-val mutePresets = listOf(
-    MutePreset("15 minutes", 15 * 60_000L),
-    MutePreset("30 minutes", 30 * 60_000L),
-    MutePreset("1 hour", 60 * 60_000L),
-    MutePreset("2 hours", 2 * 60 * 60_000L),
-    MutePreset("4 hours", 4 * 60 * 60_000L),
-    MutePreset("8 hours", 8 * 60 * 60_000L),
-    MutePreset("1 day", 24 * 60 * 60_000L),
-    MutePreset("2 days", 2 * 24 * 60 * 60_000L),
-    MutePreset("1 week", 7 * 24 * 60 * 60_000L),
-    MutePreset("Forever", null)
+data class TimerPreset(val label: String, val durationMs: Long?) //null = forever
+val timerPresets = listOf(
+    TimerPreset("1 minute", 60_000L),
+    TimerPreset("15 minutes", 15 * 60_000L),
+    TimerPreset("30 minutes", 30 * 60_000L),
+    TimerPreset("1 hour", 60 * 60_000L),
+    TimerPreset("2 hours", 2 * 60 * 60_000L),
+    TimerPreset("4 hours", 4 * 60 * 60_000L),
+    TimerPreset("8 hours", 8 * 60 * 60_000L),
+    TimerPreset("1 day", 24 * 60 * 60_000L),
+    TimerPreset("2 days", 2 * 24 * 60 * 60_000L),
+    TimerPreset("1 week", 7 * 24 * 60 * 60_000L),
+    TimerPreset("Forever", null)
 )
 
 data class IntervalPreset(val label: String, val ms: Long) // Perhaps edit this later to enter a specific number and make a dropdown for units (seconds, hours, days)
@@ -196,11 +197,11 @@ fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, icon: Imag
                 if (rule.conversationId != null) {Text(text = conversationLabel ?: "Unnamed chat")}
                 if (rule.senderName != null) {Text(text = rule.senderName)}
                 if (rule.intervalMs != null) {Text(text = "Every ${formatDuration(rule.intervalMs)} (${rule.overflowMode})")}
-                if (rule.action == Action.MUTE) {
+                if (rule.action == Action.MUTE || rule.action == Action.ALLOW) {
                     val now = System.currentTimeMillis()
                     val label = when {
-                        isExpired(rule, now) -> "Mute expired"
-                        rule.expiresAt != null -> "Muted until ${formatTime(rule.expiresAt)}"
+                        isExpired(rule, now) -> "${actionName(rule.action, true)} expired"
+                        rule.expiresAt != null -> "${actionName(rule.action, true)} until ${formatTime(rule.expiresAt)}"
                         else -> "Forever"
                     }
                     Text(text = label)
@@ -279,7 +280,7 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
                     onDelete = { ruleToDelete = rule },
                     onToggle = {checked -> scope.launch {
-                        if (checked && rule.action == Action.MUTE && rule.durationMs != null) {
+                        if (checked && rule.durationMs != null) {
                             rDao.update(rule.copy(enabled = true, expiresAt = System.currentTimeMillis() + rule.durationMs))
                         } else {
                             rDao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
@@ -339,7 +340,7 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
     var action by remember { mutableStateOf(Action.MUTE) }
     var intervalIndex by remember { mutableFloatStateOf(3f) } //1 minute default start
     var overflowMode by remember { mutableStateOf(OverflowMode.SUMMARIZE) }
-    var muteIndex by remember { mutableFloatStateOf(2f) } //1 hour default start
+    var timerIndex by remember { mutableFloatStateOf(2f) } //1 hour default start
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -349,6 +350,8 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
     val activeConversation = conversationId.takeIf { it.isNotEmpty() }
     val senderFlow = remember(packageName, activeConversation) { seenDao.observeSenders(packageName, activeConversation) }
     val senders by senderFlow.collectAsState(initial = emptyList())
+
+    val hasTimer = action == Action.MUTE || action == Action.ALLOW
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -408,9 +411,9 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
                             Text(m.name)
                         }
                     }
-                } else if (action == Action.MUTE) {
-                    Text("Mute for:", style = MaterialTheme.typography.titleMedium)
-                    PresetSlider(mutePresets.map { it.label }, muteIndex) { muteIndex = it }
+                } else if (hasTimer) {
+                    Text("${if (action == Action.MUTE) "Mute" else if (action == Action.ALLOW) "Allow" else ""} for:", style = MaterialTheme.typography.titleMedium)
+                    PresetSlider(timerPresets.map { it.label }, timerIndex) { timerIndex = it }
                 }
 
                 if (error != null) {
@@ -425,8 +428,8 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
 
                     val intervalMs: Long? = if (action == Action.THROTTLE) intervalPresets[intervalIndex.roundToInt()].ms else null
 
-                    val mutedUntil: Long? = if (action == Action.MUTE) {
-                        mutePresets[muteIndex.roundToInt()].durationMs?.let { System.currentTimeMillis() + it }
+                    val expiresAt: Long? = if (hasTimer) {
+                        timerPresets[timerIndex.roundToInt()].durationMs?.let { System.currentTimeMillis() + it }
                     } else null
 
                     Rule(
@@ -436,9 +439,9 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
                         conversationId = conversationId.trim().takeIf { it.isNotEmpty() },
                         senderName = senderName.trim().takeIf { it.isNotEmpty() },
                         intervalMs = intervalMs,
-                        expiresAt = mutedUntil,
+                        expiresAt = expiresAt,
                         overflowMode = if (action == Action.THROTTLE) overflowMode else null,
-                        durationMs = if (action == Action.MUTE) mutePresets[muteIndex.roundToInt()].durationMs else null
+                        durationMs = if (hasTimer) timerPresets[timerIndex.roundToInt()].durationMs else null
                     )
                 } catch (e: IllegalArgumentException) {
                     error = e.message
@@ -556,4 +559,16 @@ fun <T> OptionPicker(
             }
         }
     }
+}
+
+//Helper for displaying text based on rule action
+fun actionName(action: Action, capitalized: Boolean, pastTense: Boolean = false): String {
+    val text = when {
+        action == Action.MUTE && capitalized -> "Mute"
+        action == Action.MUTE && !capitalized -> "mute"
+        action == Action.ALLOW && capitalized -> "Allow"
+        action == Action.ALLOW && !capitalized -> "allow"
+        else -> "Rule"
+    }
+    return text
 }

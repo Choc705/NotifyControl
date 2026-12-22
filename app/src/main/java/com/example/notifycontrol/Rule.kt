@@ -31,10 +31,10 @@ data class Rule(
         require(packageName.isNotBlank())
         require(scopeKey == buildScopeKey(packageName, channelId, conversationId, senderName)) {"scopeKey doesn't match the scope fields"}
         when (action) {
-            Action.THROTTLE -> require(intervalMs != null && overflowMode != null && expiresAt == null && durationMs == null) {"THROTTLE needs intervalMs and overflowMode, and can't have mutedUntil or muteDurationMs"}
+            Action.THROTTLE -> require(intervalMs != null && overflowMode != null && expiresAt == null && durationMs == null) {"THROTTLE needs intervalMs and overflowMode, and can't have expiresAt or durationMs"}
             Action.MUTE -> {require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
-                require((expiresAt == null) == (durationMs == null)) {"mutedUntil and muteDurationMs can only either both be null or both be non-null"}}
-            Action.ALLOW -> require(expiresAt == null && intervalMs == null && overflowMode == null && durationMs == null) {"ALLOW can't have intervalMs, overflowMode, mutedUntil, or muteDurationMs"}
+                require((expiresAt == null) == (durationMs == null)) {"expiresAt and durationMs can only either both be null or both be non-null"}}
+            Action.ALLOW -> require(intervalMs == null && overflowMode == null) {"ALLOW can't have intervalMs or overflowMode"}
         }
     }
 }
