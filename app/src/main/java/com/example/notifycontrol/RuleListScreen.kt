@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -46,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -178,7 +180,13 @@ fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, onToggle: 
             }
         }
         Switch(checked = rule.enabled && !isExpired(rule, System.currentTimeMillis()), onCheckedChange = onToggle)
-        Button(onClick = onDelete) {Text("Delete")}
+        Button(
+            onClick = onDelete,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.error,
+                contentColor = MaterialTheme.colorScheme.onError
+            )
+        ) {Text("Delete")}
     }
 }
 
@@ -209,7 +217,13 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
 
         //Add Rule button
         Button(onClick = {showDialog = true}, modifier = Modifier.padding(16.dp)) { Text("Add Rule") }
-        if (rules.isEmpty()) {Text(text = "No rules yet. Tap 'Add Rule' to get started!")}
+        if (rules.isEmpty()) {
+            Text(
+                text = "No rules yet. Tap 'Add Rule' to get started!",
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                textAlign = TextAlign.Center
+            )
+        }
         LazyColumn(modifier = Modifier.weight(1f)) {
             //key = {it.id} is telling UI list which row is which using the id
             items(rules, key = {it.id}) { rule ->
