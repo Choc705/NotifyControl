@@ -199,6 +199,7 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
     val scope = rememberCoroutineScope()
 
     var showDialog by remember { mutableStateOf(false) }
+    var ruleToDelete by remember { mutableStateOf<Rule?>(null) }
 
     val context = LocalContext.current
     val labels = remember { getInstalledApps(context).associate { it.packageName to it.label } }
@@ -233,7 +234,7 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                     conversationLabel = rule.conversationId?.let { conversationLabels[it] },
                     //These set the RuleRow parameter functions
                     //They launch a coroutine that call DAO functions to update the DAO and therefore the database (DAO read/writes can't run on main thread)
-                    onDelete = {scope.launch {rDao.delete(rule)}},
+                    onDelete = { ruleToDelete = rule },
                     onToggle = {checked -> scope.launch {
                         if (checked && rule.action == Action.MUTE && rule.muteDurationMs != null) {
                             rDao.update(rule.copy(enabled = true, mutedUntil = System.currentTimeMillis() + rule.muteDurationMs))
@@ -256,6 +257,29 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                     }
                 },
                 onDismiss = {showDialog = false}
+            )
+        }
+
+        ruleToDelete?.let { rule ->
+            AlertDialog(
+                onDismissRequest = { ruleToDelete = null },
+                title = { Text("Delete Rule?") },
+                text = { Text("Delete the ${rule.action.name.lowercase()} rule for ${labels[rule.packageName] ?: rule.packageName}? This can't be undone.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            scope.launch {rDao.delete(rule)}
+                            ruleToDelete = null
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        )
+                    ) { Text("Delete") }
+                },
+                dismissButton = {
+                    Button(onClick = { ruleToDelete = null }) { Text("Cancel") }
+                }
             )
         }
     }
