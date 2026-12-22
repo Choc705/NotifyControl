@@ -24,9 +24,35 @@ class NotificationListener : NotificationListenerService() {
     private val notificationManager by lazy {
         getSystemService(NotificationManager::class.java)
     }
-    private val mutedSenders = emptySet<String>() //Hard coded set of muted notif senders e.g. phone numbers --> change to setOf(...) later
     private val lastAllowed = mutableMapOf<Long, Long>() //Map for key, time for last time a notif went through
     private val suppressedCount = mutableMapOf<Long, Int>() //Map for counting amount of blocked notif per sender
+
+    //Values for Seen Sources
+    private val seenDao by lazy { AppDatabase.get(applicationContext).seenSourceDao() }
+    private val lastRecorded = mutableMapOf<String, Long>()
+    private val recordIntervalMs = 5 * 60_000L
+
+    //Records notification sources in seenSources
+    private fun record(info: NotifInfo, label: String?) {
+        if (info.conversationId == null && info.senderName == null) return //Nothing useful to remember
+
+        val key = buildSeenKey(info.packageName, info.conversationId, info.senderName)
+        val now = System.currentTimeMillis()
+        if (now - (lastRecorded[key] ?: 0L) < recordIntervalMs) return
+        lastRecorded[key] = now
+
+        scope.launch {
+            val row = SeenSource(
+                packageName = info.packageName,
+                conversationId = info.conversationId,
+                conversationLabel = label,
+                senderName = info.senderName,
+                lastSeen = now
+            )
+            if (seenDao.insertIfNew(row) == -1L) seenDao.touch(key, now, label) //If row exists already, update it instead
+        }
+    }
+
 
     //Sets up a coroutine scope and background job to collect Flow from DAO
     //Dispatchers.IO is thread pool meant for disk and network work
@@ -54,10 +80,12 @@ class NotificationListener : NotificationListenerService() {
         notificationManager.createNotificationChannel(digestChannel)
 
         //Get the ruleDao from AppDatabase.kt
-        val dao = AppDatabase.get(applicationContext).ruleDao()
+        val rDao = AppDatabase.get(applicationContext).ruleDao()
         loadJob?.cancel() //Prevents two collectors from running
         loadJob = scope.launch { //Launch starts a coroutine
-            dao.observeAll() //Observe a change in the table (DAO)
+            seenDao.pruneOlderThan(System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000) //Deletes sources older than 30 days
+
+            rDao.observeAll() //Observe a change in the table (DAO)
                 .catch {e -> Log.e("NotifListener", "Failed to load rules", e)} //Error catch
                 .collect {list -> //Collect runs each time Flow emits a list
                     rules = list //Sets local rules list to whatever Flow gives
@@ -84,15 +112,24 @@ class NotificationListener : NotificationListenerService() {
 
         if (sbn.packageName == packageName) {return} //Prevents infinite recursion
         if (sbn.isOngoing) {return} //Ignores ongoing notifs e.g. music player, running timer, file download, "App doing work in background", etc.
-
-        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return // Don't count gc summaries
+        if (n.extras.getInt(Notification.EXTRA_PROGRESS_MAX) > 0) {return} //Extra check for notifs with progress bars
 
         val title = sbn.notification.extras.getString(Notification.EXTRA_TITLE) //Notif title (e.g. person's phone number)
         if (title == null) {return} //NOTE: App-level rules without a title might need to be let through, maybe edit later
 
+        val info = extractInfo(sbn)
+
+        // Group chat summary notifs get recorded as seenSource but ignored by rules
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) {
+            record(info.copy(senderName = null), label = title)
+            return
+        }
+
+        //Record as a SeenSource
+        record(info, label = null)
+
         val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT) //Notif content
 
-        val info = extractInfo(sbn)
         val now = System.currentTimeMillis()
 
         Log.d("NotifDebug", "info=$info")

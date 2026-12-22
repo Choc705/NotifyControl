@@ -17,10 +17,11 @@ fun extractInfo(sbn: StatusBarNotification): NotifInfo {
     //Extracting the latest sender in a group chat notif
     val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
     val latestSender = style?.messages?.lastOrNull()?.person?.name?.toString()
+    val isMessaging = style != null || n.category == Notification.CATEGORY_MESSAGE //Checks if the notif is a message
 
     val senderName = when {
         latestSender != null -> latestSender
-        !isGroup -> extras.getString(Notification.EXTRA_TITLE)
+        isMessaging && !isGroup -> extras.getString(Notification.EXTRA_TITLE)
         else -> null
     }
 
