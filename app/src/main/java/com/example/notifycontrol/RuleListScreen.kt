@@ -50,6 +50,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import kotlin.math.exp
 import kotlin.math.roundToInt
 
 //UI File
@@ -222,6 +223,7 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
         if (showDialog) {
             AddRuleDialog(
+                seenDao = AppDatabase.get(context).seenSourceDao(),
                 onSave = {rule ->
                     try {
                         dao.insert(rule)
@@ -239,7 +241,7 @@ fun RuleListScreen(dao: RuleDao, modifier: Modifier = Modifier) {
 
 //Window for adding a rule that pops up
 @Composable
-fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
+fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
     var packageName by remember { mutableStateOf("") }
     var senderName by remember { mutableStateOf("") }
     var conversationId by remember { mutableStateOf("") }
@@ -251,6 +253,13 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    val conversationFlow = remember(packageName) { seenDao.observeConversations(packageName) }
+    val conversations by conversationFlow.collectAsState(initial = emptyList())
+
+    val activeConversation = conversationId.takeIf { it.isNotEmpty() }
+    val senderFlow = remember(packageName, activeConversation) { seenDao.observeSenders(packageName, activeConversation) }
+    val senders by senderFlow.collectAsState(initial = emptyList())
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add Rule") },
@@ -261,14 +270,35 @@ fun AddRuleDialog(onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
                 AppPicker(
                     apps = apps,
                     selectedPackage = packageName,
-                    onSelect = {packageName = it.packageName; error = null}
+                    onSelect = { packageName = it.packageName; conversationId = ""; senderName = ""; error = null }
                 )
-                OutlinedTextField(value = senderName, onValueChange = { senderName = it; error = null },
-                    label = { Text("Sender (optional)") }, singleLine = true)
-                OutlinedTextField(value = conversationId, onValueChange = { conversationId = it; error = null },
-                    label = {Text("Conversation (Optional)") }, singleLine = true)
-                OutlinedTextField(value = channelId, onValueChange = { channelId = it; error = null },
-                    label = {Text("Channel (optional)") }, singleLine = true)
+
+                if (packageName.isNotBlank()) {
+                    val conversationText = conversations
+                        .find { it.conversationId == conversationId }
+                        ?.let { it.conversationLabel ?: it.conversationId }
+                        ?: "Any"
+
+                    OptionPicker(
+                        label = "Conversation/Group Chat",
+                        options = conversations,
+                        selectedText = conversationText,
+                        optionText = { it.conversationLabel ?: it.conversationId },
+                        onSelect = { conversationId = it?.conversationId ?: ""; senderName = ""; error = null}
+                    )
+
+                    OptionPicker(
+                        label = "Sender",
+                        options = senders,
+                        selectedText = senderName.ifEmpty { "Any" },
+                        optionText = { it },
+                        onSelect = { senderName = it ?: ""; error = null}
+                    )
+
+                    if (conversations.isEmpty() && senders.isEmpty()) {
+                        Text("Nothing seen from this app yet. Once it sends a notification, its chats and senders will show up here.")
+                    }
+                }
 
                 Text("Action", style = MaterialTheme.typography.titleMedium)
                 Action.entries.forEach { a ->
@@ -399,6 +429,39 @@ fun AppPicker(
                         expanded = false
                         query = ""
                     }
+                )
+            }
+        }
+    }
+}
+
+//Dropdown for picking conversation and sender
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun <T> OptionPicker(
+    label: String,
+    options: List<T>,
+    selectedText: String,
+    optionText: (T) -> String,
+    onSelect: (T?) -> Unit //null means "Any"
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+        OutlinedTextField(
+            value = selectedText,
+            onValueChange = {},
+            readOnly = true, //User only picks, doesn't type
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Any") }, onClick = { onSelect(null); expanded = false})
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(optionText(option)) },
+                    onClick = { onSelect(option); expanded = false }
                 )
             }
         }
