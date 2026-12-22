@@ -53,6 +53,8 @@ class NotificationListener : NotificationListenerService() {
         }
     }
 
+    //Function wrapper for debug logs
+    private fun debugLog(message: String) { if (BuildConfig.DEBUG) Log.d("NotifDebug", message) }
 
     //Sets up a coroutine scope and background job to collect Flow from DAO
     //Dispatchers.IO is thread pool meant for disk and network work
@@ -104,7 +106,7 @@ class NotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val n = sbn.notification
         val msgs = BundleCompat.getParcelableArray(n.extras, Notification.EXTRA_MESSAGES, Parcelable::class.java)
-        Log.d("NotifDebug", "pkg=${sbn.packageName} channel=${n.channelId} shortcut=${n.shortcutId} " +
+        debugLog("pkg=${sbn.packageName} channel=${n.channelId} shortcut=${n.shortcutId} " +
                 "isGroup=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)} " +
                 "convTitle=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} " +
                 "title=${n.extras.getString(Notification.EXTRA_TITLE)} " +
@@ -128,11 +130,9 @@ class NotificationListener : NotificationListenerService() {
         //Record as a SeenSource
         record(info, label = null)
 
-        val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT) //Notif content
-
         val now = System.currentTimeMillis()
 
-        Log.d("NotifDebug", "info=$info")
+        debugLog(info.toString())
 
         //Find best matching rule, return if found none
         val winner = rules
