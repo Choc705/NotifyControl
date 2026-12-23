@@ -168,8 +168,9 @@ val intervalPresets = listOf(
 
 //Sets up UI for a single row/rule
 @Composable
-fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, icon: ImageBitmap?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit) {
+fun RuleRow(rule: Rule, appLabel: String, conversationLabel: String?, icon: ImageBitmap?, onToggle: (Boolean) -> Unit, onDelete: () -> Unit, onEdit: () -> Unit) {
     OutlinedCard(
+        onClick = onEdit,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -233,6 +234,7 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
 
     var showDialog by remember { mutableStateOf(false) }
     var ruleToDelete by remember { mutableStateOf<Rule?>(null) }
+    var ruleToEdit by remember { mutableStateOf<Rule?>(null) }
 
     val context = LocalContext.current
     val labels = remember { getInstalledApps(context).associate { it.packageName to it.label } }
@@ -284,23 +286,28 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
                             rDao.update(rule.copy(enabled = true, expiresAt = System.currentTimeMillis() + rule.durationMs))
                         } else {
                             rDao.update(rule.copy(enabled = checked))}} //Rule is immutable, so it makes a copy with a different enabled value. scopeKey stays the same.
-                        }
+                        },
+                    onEdit = { ruleToEdit = rule }
                 )
             }
         }
 
-        if (showDialog) {
-            AddRuleDialog(
+        if (showDialog || ruleToEdit != null) {
+            val editing = ruleToEdit
+            RuleDialog(
+                existing = editing,
+                appLabel = editing?.let { labels[it.packageName] ?: it.packageName },
+                conversationLabel = editing?.conversationId?.let { conversationLabels[it] },
                 seenDao = AppDatabase.get(context).seenSourceDao(),
                 onSave = {rule ->
                     try {
-                        rDao.insert(rule)
+                        if (ruleToEdit != null) rDao.update(rule) else rDao.insert(rule)
                         null
                     } catch (e: SQLiteConstraintException) {
                         "A rule for that source already exists."
                     }
                 },
-                onDismiss = {showDialog = false}
+                onDismiss = {showDialog = false; ruleToEdit = null}
             )
         }
 
@@ -332,15 +339,25 @@ fun RuleListScreen(rDao: RuleDao, seenDao: SeenSourceDao, modifier: Modifier = M
 
 //Window for adding a rule that pops up
 @Composable
-fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) {
-    var packageName by remember { mutableStateOf("") }
-    var senderName by remember { mutableStateOf("") }
-    var conversationId by remember { mutableStateOf("") }
+fun RuleDialog(existing: Rule?, appLabel: String?, conversationLabel: String?, seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onDismiss: () -> Unit) { //existing=null means new rule, else editing an old rules
+
+    //Starting slider positions based on if rule is being edited or not
+    val intervalStart = existing?.intervalMs
+        ?.let { ms -> intervalPresets.indexOfFirst { it.ms == ms } }
+        ?.coerceAtLeast(0)?.toFloat() ?: 3f //1 minute default start
+    val timerStart = existing
+        ?.takeIf { it.action == Action.MUTE || it.action == Action.ALLOW }
+        ?.let { rule -> timerPresets.indexOfFirst { it.durationMs == rule.durationMs } }
+        ?.coerceAtLeast(0)?.toFloat() ?: 2f //1 hour default start
+
+    var packageName by remember { mutableStateOf(existing?.packageName ?: "") }
+    var senderName by remember { mutableStateOf(existing?.senderName ?: "") }
+    var conversationId by remember { mutableStateOf(existing?.conversationId ?: "") }
     var channelId by remember { mutableStateOf("") }
-    var action by remember { mutableStateOf(Action.MUTE) }
-    var intervalIndex by remember { mutableFloatStateOf(3f) } //1 minute default start
-    var overflowMode by remember { mutableStateOf(OverflowMode.SUMMARIZE) }
-    var timerIndex by remember { mutableFloatStateOf(2f) } //1 hour default start
+    var action by remember { mutableStateOf(existing?.action ?: Action.MUTE) }
+    var intervalIndex by remember { mutableFloatStateOf(intervalStart) }
+    var overflowMode by remember { mutableStateOf(existing?.overflowMode ?: OverflowMode.SUMMARIZE) }
+    var timerIndex by remember { mutableFloatStateOf(timerStart) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -355,43 +372,51 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Rule") },
+        title = { Text(if (existing == null) "Add Rule" else "Edit Rule") },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 val context = LocalContext.current
                 val apps = remember { getInstalledApps(context) }
-                AppPicker(
-                    apps = apps,
-                    selectedPackage = packageName,
-                    onSelect = { packageName = it.packageName; conversationId = ""; senderName = ""; error = null }
-                )
 
-                if (packageName.isNotBlank()) {
-                    val conversationText = conversations
-                        .find { it.conversationId == conversationId }
-                        ?.let { it.conversationLabel ?: it.conversationId }
-                        ?: "Any"
-
-                    OptionPicker(
-                        label = "Conversation/Group Chat",
-                        options = conversations,
-                        selectedText = conversationText,
-                        optionText = { it.conversationLabel ?: it.conversationId },
-                        onSelect = { conversationId = it?.conversationId ?: ""; senderName = ""; error = null}
+                if (existing == null) {
+                    AppPicker(
+                        apps = apps,
+                        selectedPackage = packageName,
+                        onSelect = { packageName = it.packageName; conversationId = ""; senderName = ""; error = null }
                     )
 
-                    OptionPicker(
-                        label = "Sender",
-                        options = senders,
-                        selectedText = senderName.ifEmpty { "Any" },
-                        optionText = { it },
-                        onSelect = { senderName = it ?: ""; error = null}
-                    )
+                    if (packageName.isNotBlank()) {
+                        val conversationText = conversations
+                            .find { it.conversationId == conversationId }
+                            ?.let { it.conversationLabel ?: it.conversationId }
+                            ?: "Any"
 
-                    if (conversations.isEmpty() && senders.isEmpty()) {
-                        Text("Nothing seen from this app yet. Once it sends a notification, its chats and senders will show up here.")
+                        OptionPicker(
+                            label = "Conversation/Group Chat",
+                            options = conversations,
+                            selectedText = conversationText,
+                            optionText = { it.conversationLabel ?: it.conversationId },
+                            onSelect = { conversationId = it?.conversationId ?: ""; senderName = ""; error = null}
+                        )
+
+                        OptionPicker(
+                            label = "Sender",
+                            options = senders,
+                            selectedText = senderName.ifEmpty { "Any" },
+                            optionText = { it },
+                            onSelect = { senderName = it ?: ""; error = null}
+                        )
+
+                        if (conversations.isEmpty() && senders.isEmpty()) {
+                            Text("Nothing seen from this app yet. Once it sends a notification, its chats and senders will show up here.")
+                        }
                     }
+                } else {
+                    Text("App: $appLabel")
+                    if (conversationLabel != null) Text("Conversation: $conversationLabel")
+                    if (existing.senderName != null) Text("Sender: ${existing.senderName}")
                 }
+
 
                 Text("Action", style = MaterialTheme.typography.titleMedium)
                 Action.entries.forEach { a ->
@@ -433,15 +458,17 @@ fun AddRuleDialog(seenDao: SeenSourceDao, onSave: suspend (Rule) -> String?, onD
                     } else null
 
                     Rule(
+                        id = existing?.id ?: 0,
                         action = action,
                         packageName = packageName.trim(),
-                        channelId = channelId.trim().takeIf { it.isNotEmpty() },
+                        channelId = existing?.channelId,
                         conversationId = conversationId.trim().takeIf { it.isNotEmpty() },
                         senderName = senderName.trim().takeIf { it.isNotEmpty() },
                         intervalMs = intervalMs,
                         expiresAt = expiresAt,
                         overflowMode = if (action == Action.THROTTLE) overflowMode else null,
-                        durationMs = if (hasTimer) timerPresets[timerIndex.roundToInt()].durationMs else null
+                        durationMs = if (hasTimer) timerPresets[timerIndex.roundToInt()].durationMs else null,
+                        enabled = existing?.enabled ?: true
                     )
                 } catch (e: IllegalArgumentException) {
                     error = e.message
