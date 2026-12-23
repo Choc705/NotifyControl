@@ -3,6 +3,7 @@ package com.example.notifycontrol
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -26,6 +27,7 @@ class NotificationListener : NotificationListenerService() {
     }
     private val lastAllowed = mutableMapOf<Long, Long>() //Map for key, time for last time a notif went through
     private val suppressedCount = mutableMapOf<Long, Int>() //Map for counting amount of blocked notif per sender
+    private val snapshots = mutableMapOf<Long, SnapShot>() //Keyed by rule id
 
     //Values for Seen Sources
     private val seenDao by lazy { AppDatabase.get(applicationContext).seenSourceDao() }
@@ -119,6 +121,8 @@ class NotificationListener : NotificationListenerService() {
         val title = sbn.notification.extras.getString(Notification.EXTRA_TITLE) //Notif title (e.g. person's phone number)
         if (title == null) {return} //NOTE: App-level rules without a title might need to be let through, maybe edit later
 
+        val text = sbn.notification.extras.getString(Notification.EXTRA_TEXT) //Notif content
+
         val info = extractInfo(sbn)
 
         // Group chat summary notifs get recorded as seenSource but ignored by rules
@@ -157,10 +161,17 @@ class NotificationListener : NotificationListenerService() {
 
                 //If time isn't up yet, cancel completely for DROP overflow mode, summarize for SUMMARIZE mode
                 if (now - last < (winner.intervalMs ?: return)) {
-                    Log.d("NotifListener", "Throttle Notif Suppressed")
+                    Log.d("NotifListener", "Throttle Notif Suppressed, throttled key=${sbn.key}")
                     cancelNotification(sbn.key)
 
-                    if (winner.overflowMode == OverflowMode.DROP) {return}
+                    if (winner.overflowMode == OverflowMode.DROP) {
+                        val snap = snapshots[winner.id]
+                        if (snap != null && snap.key == sbn.key) {
+                            val remaining = (winner.intervalMs ?:return) - (now - last)
+                            postHeldCopy(winner.id.toInt(), snap, remaining.coerceAtLeast(1_000L))
+                        }
+                        return
+                    }
                     else if (winner.overflowMode == OverflowMode.SUMMARIZE) {
                         suppressedCount[winner.id] = (suppressedCount[winner.id] ?: 0) + 1
 
@@ -188,17 +199,60 @@ class NotificationListener : NotificationListenerService() {
                     }
                 } else {
                     //Resetting throttle timer and count
+                    Log.d("NotifListener", "Throttle Notif Allowed, throttled key=${sbn.key}")
                     lastAllowed[winner.id] = now
                     suppressedCount[winner.id] = 0
+                    if (winner.overflowMode == OverflowMode.DROP) {
+                        snapshots[winner.id] = SnapShot(sbn.key, title, text, sbn.notification.contentIntent)
+                    }
                     notificationManager.cancel(winner.id.toInt()) //Remove summary notif if still there
                 }
             }
         }
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        Log.d("NotifListener", "removed reason=$reason")
+
+        if (reason == REASON_LISTENER_CANCEL || reason == REASON_LISTENER_CANCEL_ALL) return //Ignore everything after this if this listener canceled the notif
+
+        //Delete snapshot if user dismisses/taps OUR copy so the next drop doesn't repost it
         if (sbn.packageName == packageName) {
-            suppressedCount[sbn.id.toLong()] = 0
+            if (reason == REASON_CANCEL || reason == REASON_CLICK || reason == REASON_CANCEL_ALL) {
+                val ruleId = sbn.id.toLong() //It was posted as a snapshot with the same ruleId
+                snapshots.remove(ruleId)
+                suppressedCount[ruleId] = 0
+                lastAllowed.remove(ruleId)
+            }
+            return
         }
+
+        //User dismissed/read ORIGINAL before any drop, clear state so next message passes
+        val ruleId = snapshots.filterValues { it.key == sbn.key }.keys.firstOrNull() ?: return
+        snapshots.remove(ruleId)
+        notificationManager.cancel(ruleId.toInt()) //Copy is stale
+        lastAllowed.remove(ruleId) //User has seen it, so the next one may pass
+    }
+
+    private fun postHeldCopy(id: Int, snap: SnapShot, timeoutMs: Long) {
+        val copy = NotificationCompat.Builder(this, DIGEST_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info) //change it to original app icon somehow
+            .setContentTitle(snap.title)
+            .setContentText(snap.text)
+            .setContentIntent(snap.contentIntent)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setTimeoutAfter(timeoutMs)
+            .build()
+        notificationManager.notify(id, copy)
     }
 }
+
+//Snapshots of allowed notifications
+data class SnapShot(
+    val key: String, //The allowed notification's key
+    val title: String,
+    val text: String?,
+    val contentIntent: PendingIntent? //What tapping the notif would do
+)
