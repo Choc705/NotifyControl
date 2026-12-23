@@ -4,11 +4,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +30,7 @@ class NotificationListener : NotificationListenerService() {
     }
     private val lastAllowed = mutableMapOf<Long, Long>() //Map for key, time for last time a notif went through
     private val suppressedCount = mutableMapOf<Long, Int>() //Map for counting amount of blocked notif per sender
-    private val snapshots = mutableMapOf<Long, SnapShot>() //Keyed by rule id
+    private val snapshots = mutableMapOf<Long, Snapshot>() //Keyed by rule id
 
     //Values for Seen Sources
     private val seenDao by lazy { AppDatabase.get(applicationContext).seenSourceDao() }
@@ -166,7 +169,7 @@ class NotificationListener : NotificationListenerService() {
 
                     if (winner.overflowMode == OverflowMode.DROP) {
                         val snap = snapshots[winner.id]
-                        if (snap != null && snap.key == sbn.key) {
+                        if (snap != null && snap.notifKey == sbn.key) {
                             val remaining = (winner.intervalMs ?:return) - (now - last)
                             postHeldCopy(winner.id.toInt(), snap, remaining.coerceAtLeast(1_000L))
                         }
@@ -191,6 +194,7 @@ class NotificationListener : NotificationListenerService() {
                             .setContentIntent(sbn.notification.contentIntent) //NOTE: tapping summary notif opens whichever chat triggered last suppression, app-level specificity will be weird, perhaps edit later
                             .setSilent(true)
                             .setAutoCancel(true) //Remove the notification when user taps it
+                            .setLargeIcon(appIconBitmap(sbn.packageName))
                             .build()
 
                         notificationManager.notify(winner.id.toInt(), replacement)
@@ -203,7 +207,7 @@ class NotificationListener : NotificationListenerService() {
                     lastAllowed[winner.id] = now
                     suppressedCount[winner.id] = 0
                     if (winner.overflowMode == OverflowMode.DROP) {
-                        snapshots[winner.id] = SnapShot(sbn.key, title, text, sbn.notification.contentIntent)
+                        snapshots[winner.id] = Snapshot(sbn.key, title, text, sbn.notification.contentIntent, sbn.packageName)
                     }
                     notificationManager.cancel(winner.id.toInt()) //Remove summary notif if still there
                 }
@@ -228,13 +232,13 @@ class NotificationListener : NotificationListenerService() {
         }
 
         //User dismissed/read ORIGINAL before any drop, clear state so next message passes
-        val ruleId = snapshots.filterValues { it.key == sbn.key }.keys.firstOrNull() ?: return
+        val ruleId = snapshots.filterValues { it.notifKey == sbn.key }.keys.firstOrNull() ?: return
         snapshots.remove(ruleId)
         notificationManager.cancel(ruleId.toInt()) //Copy is stale
         lastAllowed.remove(ruleId) //User has seen it, so the next one may pass
     }
 
-    private fun postHeldCopy(id: Int, snap: SnapShot, timeoutMs: Long) {
+    private fun postHeldCopy(id: Int, snap: Snapshot, timeoutMs: Long) {
         val copy = NotificationCompat.Builder(this, DIGEST_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info) //change it to original app icon somehow
             .setContentTitle(snap.title)
@@ -244,15 +248,27 @@ class NotificationListener : NotificationListenerService() {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setTimeoutAfter(timeoutMs)
+            .setLargeIcon(appIconBitmap(snap.packageName))
             .build()
         notificationManager.notify(id, copy)
     }
+
+    private val iconCache = mutableMapOf<String, Bitmap?>()
+    private fun appIconBitmap(pkg: String): Bitmap? =
+        iconCache.getOrPut(pkg) {
+            try {
+                packageManager.getApplicationIcon(pkg).toBitmap(128,128)
+            } catch (e: PackageManager.NameNotFoundException) {
+                null
+            }
+        }
 }
 
 //Snapshots of allowed notifications
-data class SnapShot(
-    val key: String, //The allowed notification's key
+data class Snapshot(
+    val notifKey: String, //The allowed notification's key
     val title: String,
     val text: String?,
-    val contentIntent: PendingIntent? //What tapping the notif would do
+    val contentIntent: PendingIntent?, //What tapping the notif would do
+    val packageName: String //For the icon
 )
