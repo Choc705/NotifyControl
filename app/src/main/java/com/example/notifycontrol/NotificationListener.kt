@@ -10,6 +10,7 @@ import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
@@ -31,6 +32,7 @@ class NotificationListener : NotificationListenerService() {
     private val lastAllowed = mutableMapOf<Long, Long>() //Map for key, time for last time a notif went through
     private val suppressedCount = mutableMapOf<Long, Int>() //Map for counting amount of blocked notif per sender
     private val snapshots = mutableMapOf<Long, Snapshot>() //Keyed by rule id
+    private val quietRules = mutableSetOf<Long>()
 
     //Values for Seen Sources
     private val seenDao by lazy { AppDatabase.get(applicationContext).seenSourceDao() }
@@ -168,6 +170,7 @@ class NotificationListener : NotificationListenerService() {
                     cancelNotification(sbn.key)
 
                     if (winner.overflowMode == OverflowMode.DROP) {
+                        if (winner.id in quietRules) return
                         val snap = snapshots[winner.id]
                         if (snap != null && snap.notifKey == sbn.key) {
                             val remaining = (winner.intervalMs ?:return) - (now - last)
@@ -205,6 +208,7 @@ class NotificationListener : NotificationListenerService() {
                     //Resetting throttle timer and count
                     Log.d("NotifListener", "Throttle Notif Allowed, throttled key=${sbn.key}")
                     lastAllowed[winner.id] = now
+                    quietRules.remove(winner.id)
                     suppressedCount[winner.id] = 0
                     if (winner.overflowMode == OverflowMode.DROP) {
                         snapshots[winner.id] = Snapshot(sbn.key, title, text, sbn.notification.contentIntent, sbn.packageName)
@@ -222,20 +226,44 @@ class NotificationListener : NotificationListenerService() {
 
         //Delete snapshot if user dismisses/taps OUR copy so the next drop doesn't repost it
         if (sbn.packageName == packageName) {
-            if (reason == REASON_CANCEL || reason == REASON_CLICK || reason == REASON_CANCEL_ALL) {
-                val ruleId = sbn.id.toLong() //It was posted as a snapshot with the same ruleId
-                snapshots.remove(ruleId)
-                suppressedCount[ruleId] = 0
-                lastAllowed.remove(ruleId)
+            val ruleId = sbn.id.toLong()
+            val isDrop = rules.find { it.id == ruleId }?.overflowMode == OverflowMode.DROP
+
+            when (reason) {
+                REASON_CLICK -> { //User tapped notif: next message passes normally
+                    snapshots.remove(ruleId)
+                    suppressedCount[ruleId] = 0
+                    lastAllowed.remove(ruleId)
+                    quietRules.remove(ruleId)
+                }
+                REASON_CANCEL, REASON_CANCEL_ALL, REASON_GROUP_SUMMARY_CANCELED -> { //User dismissed notif: DROP cancels all future notifs until next interval, summary keeps summarizing
+                    snapshots.remove(ruleId)
+                    if (isDrop) {
+                        quietRules.add(ruleId)
+                    } else {
+                        suppressedCount[ruleId] = 0
+                        lastAllowed.remove(ruleId)
+                    }
+                }
             }
             return
         }
 
         //User dismissed/read ORIGINAL before any drop, clear state so next message passes
-        val ruleId = snapshots.filterValues { it.notifKey == sbn.key }.keys.firstOrNull() ?: return
+        val ruleId = snapshots.filterValues { it.notifKey == sbn.key }.keys.firstOrNull() ?: return //Gives only DROP rules because only DROP rules get snapshotted
         snapshots.remove(ruleId)
         notificationManager.cancel(ruleId.toInt()) //Copy is stale
-        lastAllowed.remove(ruleId) //User has seen it, so the next one may pass
+
+        val rule = rules.find { it.id == ruleId }
+        if (rule?.overflowMode != OverflowMode.DROP) return //Stale snapshot from edited or deleted rule
+
+        when (reason) {
+            REASON_CANCEL, REASON_CANCEL_ALL, REASON_GROUP_SUMMARY_CANCELED -> quietRules.add(ruleId) //Rule dismissed, keep quiet for remainder of interval
+            else -> {
+                lastAllowed.remove(ruleId) //User has seen it, so the next one may pass
+                quietRules.remove(ruleId)
+            }
+        }
     }
 
     private fun postHeldCopy(id: Int, snap: Snapshot, timeoutMs: Long) {
