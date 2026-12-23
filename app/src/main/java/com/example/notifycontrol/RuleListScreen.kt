@@ -10,6 +10,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,19 +18,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -38,10 +33,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -51,13 +50,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -65,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+
 //UI File
 
 //Helper for formatting time
@@ -379,10 +380,20 @@ fun RuleDialog(existing: Rule?, appLabel: String?, conversationLabel: String?, s
                 val apps = remember { getInstalledApps(context) }
 
                 if (existing == null) {
-                    AppPicker(
-                        apps = apps,
-                        selectedPackage = packageName,
-                        onSelect = { packageName = it.packageName; conversationId = ""; senderName = ""; error = null }
+                    OptionPicker( //App Option Picker dropdown
+                        label = "App",
+                        options = apps,
+                        selectedText = apps.find { it.packageName == packageName }?.label ?: "",
+                        optionText = { it.label },
+                        allowAny = false,
+                        onSelect = { app ->
+                            if (app != null) {
+                                packageName = app.packageName
+                                conversationId = ""
+                                senderName = ""
+                                error = null
+                            }
+                        }
                     )
 
                     if (packageName.isNotBlank()) {
@@ -391,7 +402,7 @@ fun RuleDialog(existing: Rule?, appLabel: String?, conversationLabel: String?, s
                             ?.let { it.conversationLabel ?: it.conversationId }
                             ?: "Any"
 
-                        OptionPicker(
+                        OptionPicker( //Dropdown for Conversation/Group Chat
                             label = "Conversation/Group Chat",
                             options = conversations,
                             selectedText = conversationText,
@@ -399,7 +410,7 @@ fun RuleDialog(existing: Rule?, appLabel: String?, conversationLabel: String?, s
                             onSelect = { conversationId = it?.conversationId ?: ""; senderName = ""; error = null}
                         )
 
-                        OptionPicker(
+                        OptionPicker( //Dropdown for Sender
                             label = "Sender",
                             options = senders,
                             selectedText = senderName.ifEmpty { "Any" },
@@ -510,51 +521,6 @@ fun formatDuration(ms: Long): String {
     ).joinToString(" ")
 }
 
-//Dropdown for picking the app for rules
-@OptIn(ExperimentalMaterial3Api::class) //Acknowledges to the compiler that these APIs are marked as experimental
-@Composable
-fun AppPicker(
-    apps: List<InstalledApp>,
-    selectedPackage: String,
-    onSelect: (InstalledApp) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) } //Dropdown open/closed state
-    var query by remember { mutableStateOf("") } // Search
-
-    val selectedLabel = apps.find { it.packageName == selectedPackage }?.label ?: ""
-    val filtered = apps.filter { it.label.contains(query, ignoreCase = true) } //Filtered based on search query
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = it }
-    ) {
-        OutlinedTextField(
-            value = if (expanded) query else selectedLabel,
-            onValueChange = { query = it; expanded = true },
-            label = { Text("App") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }, //trailingIcon is the little arrow
-            singleLine = true,
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
-        )
-
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false; query = "" }
-        ) {
-            filtered.forEach { app ->
-                DropdownMenuItem(
-                    text = { Text(app.label) },
-                    onClick = {
-                        onSelect(app)
-                        expanded = false
-                        query = ""
-                    }
-                )
-            }
-        }
-    }
-}
-
 //Dropdown for picking conversation and sender
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -563,26 +529,32 @@ fun <T> OptionPicker(
     options: List<T>,
     selectedText: String,
     optionText: (T) -> String,
+    allowAny: Boolean = true, //So that App Picker is forced to pick one (can't have "Any" app)
     onSelect: (T?) -> Unit //null means "Any"
 ) {
     var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+
+    val filtered = options.filter { optionText(it).contains(query, ignoreCase = true) }
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
-            value = selectedText,
-            onValueChange = {},
-            readOnly = true, //User only picks, doesn't type
+            value = if (expanded) query else selectedText,
+            onValueChange = {query = it; expanded = true},
             label = { Text(label) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+            singleLine = true,
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable)
         )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("Any") }, onClick = { onSelect(null); expanded = false})
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(optionText(option)) },
-                    onClick = { onSelect(option); expanded = false }
-                )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false; query = "" }) {
+            if (allowAny && query.isEmpty()) {
+                DropdownMenuItem(text = { Text("Any") }, onClick = { onSelect(null); expanded = false})
+            }
+            filtered.forEach { option ->
+                DropdownMenuItem(text = {Text(optionText(option)) }, onClick = { onSelect(option); expanded = false; query = ""})
+            }
+            if (filtered.isEmpty() && query.isNotEmpty()) {
+                DropdownMenuItem(text = { Text("No matches") }, onClick = {}, enabled = false)
             }
         }
     }
