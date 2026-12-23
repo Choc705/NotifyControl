@@ -179,6 +179,7 @@ class NotificationListener : NotificationListenerService() {
                             .setContentText("${suppressedCount[winner.id]} more from $summaryName")
                             .setContentIntent(sbn.notification.contentIntent) //NOTE: tapping summary notif opens whichever chat triggered last suppression, app-level specificity will be weird, perhaps edit later
                             .setSilent(true)
+                            .setAutoCancel(true) //Remove the notification when user taps it
                             .build()
 
                         notificationManager.notify(winner.id.toInt(), replacement)
@@ -192,6 +193,12 @@ class NotificationListener : NotificationListenerService() {
                     notificationManager.cancel(winner.id.toInt()) //Remove summary notif if still there
                 }
             }
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.packageName == packageName) {
+            suppressedCount[sbn.id.toLong()] = 0
         }
     }
 }
