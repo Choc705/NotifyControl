@@ -10,7 +10,6 @@ import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.NotificationCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.os.BundleCompat
@@ -62,7 +61,7 @@ class NotificationListener : NotificationListenerService() {
     }
 
     //Function wrapper for debug logs
-    private fun debugLog(message: String) { if (BuildConfig.DEBUG) Log.d("NotifDebug", message) }
+    private inline fun debugLog(message: () -> String) { if (BuildConfig.DEBUG) Log.d("NotifDebug", message()) }
 
     //Sets up a coroutine scope and background job to collect Flow from DAO
     //Dispatchers.IO is thread pool meant for disk and network work
@@ -110,9 +109,10 @@ class NotificationListener : NotificationListenerService() {
                         for (id in before.keys - list.map { it.id }.toSet()) {
                             resetThrottleState(id) //Rule was deleted
                         }
+
+                        rules = list //Sets local rules list to whatever Flow gives
                     }
 
-                    rules = list //Sets local rules list to whatever Flow gives
                     Log.d("NotifListener", "Loaded ${list.size} rules")
                 }
         }
@@ -127,12 +127,14 @@ class NotificationListener : NotificationListenerService() {
     //When a notification is posted
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val n = sbn.notification
-        val msgs = BundleCompat.getParcelableArray(n.extras, Notification.EXTRA_MESSAGES, Parcelable::class.java)
-        debugLog("pkg=${sbn.packageName} channel=${n.channelId} shortcut=${n.shortcutId} " +
-                "isGroup=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)} " +
-                "convTitle=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} " +
-                "title=${n.extras.getString(Notification.EXTRA_TITLE)} " +
-                "flags=${n.flags} msgCount=${msgs?.size}")
+        debugLog {
+            val msgs = BundleCompat.getParcelableArray(n.extras, Notification.EXTRA_MESSAGES, Parcelable::class.java)
+            "pkg=${sbn.packageName} channel=${n.channelId} shortcut=${n.shortcutId} " +
+                    "isGroup=${n.extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION)} " +
+                    "convTitle=${n.extras.getString(Notification.EXTRA_CONVERSATION_TITLE)} " +
+                    "title=${n.extras.getString(Notification.EXTRA_TITLE)} " +
+                    "flags=${n.flags} msgCount=${msgs?.size}"
+        }
 
         if (sbn.packageName == packageName) {return} //Prevents infinite recursion
         if (sbn.isOngoing) {return} //Ignores ongoing notifs e.g. music player, running timer, file download, "App doing work in background", etc.
@@ -156,7 +158,7 @@ class NotificationListener : NotificationListenerService() {
 
         val now = System.currentTimeMillis()
 
-        debugLog(info.toString())
+        debugLog { info.toString() }
 
         //Find best matching rule, return if found none
         val winner = rules
@@ -164,7 +166,7 @@ class NotificationListener : NotificationListenerService() {
             .filter {it.expiresAt == null || now < it.expiresAt}
             .filter{matches(it, info)}
             .maxByOrNull {specificity(it)}
-        Log.d("NotifListener", "Notif Action: ${winner?.action?: "NOT FOUND"}")
+        debugLog { "Notif Action: ${winner?.action?: "NOT FOUND"}" }
         if (winner == null) return
 
         //Take the appropriate action based on rule
@@ -181,7 +183,7 @@ class NotificationListener : NotificationListenerService() {
 
                 //If time isn't up yet, cancel completely for DROP overflow mode, summarize for SUMMARIZE mode
                 if (now - last < (winner.intervalMs ?: return)) {
-                    Log.d("NotifListener", "Throttle Notif Suppressed, throttled key=${sbn.key}")
+                    debugLog {"Throttle Notif Suppressed, throttled key=${sbn.key}" }
                     cancelNotification(sbn.key)
 
                     if (winner.overflowMode == OverflowMode.DROP) {
@@ -216,12 +218,12 @@ class NotificationListener : NotificationListenerService() {
                             .build()
 
                         notificationManager.notify(winner.id.toInt(), replacement)
-                        Log.d("NotifListener", "Summary for key=${winner.id}, count =${suppressedCount[winner.id]}")
+                        debugLog { "Summary for key=${winner.id}, count =${suppressedCount[winner.id]}" }
                         return
                     }
                 } else {
                     //Resetting throttle timer and count
-                    Log.d("NotifListener", "Throttle Notif Allowed, throttled key=${sbn.key}")
+                    debugLog { "Throttle Notif Allowed, throttled key=${sbn.key}" }
                     lastAllowed[winner.id] = now
                     quietRules.remove(winner.id)
                     suppressedCount[winner.id] = 0
@@ -235,7 +237,7 @@ class NotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
-        Log.d("NotifListener", "removed reason=$reason")
+        debugLog { "removed reason=$reason" }
 
         if (reason == REASON_LISTENER_CANCEL || reason == REASON_LISTENER_CANCEL_ALL) return //Ignore everything after this if this listener canceled the notif
 
