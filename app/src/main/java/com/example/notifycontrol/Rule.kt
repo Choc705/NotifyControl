@@ -30,10 +30,10 @@ data class Rule(
     init { //Throws error if fails these checks. A bad row means the list of rules won't update, old list stays.
         require(packageName.isNotBlank())
         require(scopeKey == buildScopeKey(packageName, channelId, conversationId, senderName)) {"scopeKey doesn't match the scope fields"}
+        require((expiresAt == null) == (durationMs == null)) {"expiresAt and durationMs can only either both be null or both be non-null"}
         when (action) {
             Action.THROTTLE -> require(intervalMs != null && overflowMode != null && expiresAt == null && durationMs == null) {"THROTTLE needs intervalMs and overflowMode, and can't have expiresAt or durationMs"}
-            Action.MUTE -> {require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
-                require((expiresAt == null) == (durationMs == null)) {"expiresAt and durationMs can only either both be null or both be non-null"}}
+            Action.MUTE -> require(intervalMs == null && overflowMode == null) {"MUTE can't have intervalMs or overflowMode"}
             Action.ALLOW -> require(intervalMs == null && overflowMode == null) {"ALLOW can't have intervalMs or overflowMode"}
         }
     }

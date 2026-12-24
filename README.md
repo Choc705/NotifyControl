@@ -148,6 +148,11 @@ These come from testing on real phones with WhatsApp and Google Messages, and so
 - **Throttle state is kept in memory.** If Android restarts the service, the first notification afterward always passes.
 - **Only tested with WhatsApp and Google Messages.** Other apps may expose their data differently.
 
+
+
+### Run Unit Tests:
+./gradlew testDebugUnitTest
+
 ## Tech stack
 
 Kotlin, Jetpack Compose (Material 3), Room with KSP, Kotlin coroutines and Flow, and `NotificationListenerService`.
