@@ -4,8 +4,7 @@ An Android app that gives you finer control over other apps' notifications than 
 
 > **Android only.** iOS does not let third-party apps read or modify other apps' notifications, so this idea is not possible there without a jailbreak.
 
-<!-- Add 2-3 screenshots here: the rule list, the Add Rule dialog, and a silent copy/summary in the shade -->
-<!-- ![Rule list](docs/rule-list.png) -->
+<img src="screenshots/rule-list.jpeg" width="300"> <img src="screenshots/add-rule-dialog.jpeg" width="300">
 
 ## What it does
 
