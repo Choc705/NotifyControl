@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 const val DIGEST_CHANNEL_ID = "digest_channel"
 
@@ -97,6 +98,20 @@ class NotificationListener : NotificationListenerService() {
             rDao.observeAll() //Observe a change in the table (DAO)
                 .catch {e -> Log.e("NotifListener", "Failed to load rules", e)} //Error catch
                 .collect {list -> //Collect runs each time Flow emits a list
+                    withContext(Dispatchers.Main) { //Checking if throttle rules were changed, reset interval if so
+                        val before = rules.associateBy { it.id }
+
+                        for (rule in list) {
+                            val old = before[rule.id] ?: continue
+                            if (old.enabled != rule.enabled || old.intervalMs != rule.intervalMs || old.overflowMode != rule.overflowMode) {
+                                resetThrottleState(rule.id)
+                            }
+                        }
+                        for (id in before.keys - list.map { it.id }.toSet()) {
+                            resetThrottleState(id) //Rule was deleted
+                        }
+                    }
+
                     rules = list //Sets local rules list to whatever Flow gives
                     Log.d("NotifListener", "Loaded ${list.size} rules")
                 }
@@ -290,6 +305,15 @@ class NotificationListener : NotificationListenerService() {
                 null
             }
         }
+
+    //Helper resets values for throttle
+    private fun resetThrottleState(ruleId: Long) {
+        lastAllowed.remove(ruleId)
+        suppressedCount.remove(ruleId)
+        snapshots.remove(ruleId)
+        quietRules.remove(ruleId)
+        notificationManager.cancel(ruleId.toInt())   //Remove a leftover summary or silent copy
+    }
 }
 
 //Snapshots of allowed notifications
