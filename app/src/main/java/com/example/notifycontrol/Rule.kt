@@ -67,4 +67,13 @@ fun matches(rule: Rule, info: NotifInfo): Boolean {
             && (rule.channelId == null || rule.channelId == info.channelId))
 }
 
+//Checks if rule with a timer is expired
 fun isExpired(rule: Rule, now: Long): Boolean = (rule.expiresAt != null && now >= rule.expiresAt)
+
+//Find rule match
+fun findWinner(rules: List<Rule>, info: NotifInfo, now: Long): Rule? =
+    rules
+        .filter { it.enabled }
+        .filter { it.expiresAt == null || now < it.expiresAt }
+        .filter { matches(it, info) }
+        .maxByOrNull { specificity(it) }

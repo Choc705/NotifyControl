@@ -161,11 +161,7 @@ class NotificationListener : NotificationListenerService() {
         debugLog { info.toString() }
 
         //Find best matching rule, return if found none
-        val winner = rules
-            .filter {it.enabled}
-            .filter {it.expiresAt == null || now < it.expiresAt}
-            .filter{matches(it, info)}
-            .maxByOrNull {specificity(it)}
+        val winner = findWinner(rules, info, now)
         debugLog { "Notif Action: ${winner?.action?: "NOT FOUND"}" }
         if (winner == null) return
 
